@@ -2,10 +2,11 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1E3A5F" id="themeColorMeta" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="타비노트" />
   <meta name="description" content="일본 여행 상황별 필수 회화, 단어장, 이자카야 메뉴판 사전, 환율·숫자 읽기, 플래시카드 퀴즈까지 오프라인으로 바로 쓰는 PWA 포켓북" />
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -43,17 +44,17 @@
             <button id="phraseSearchClear" class="clear-btn hidden" type="button" aria-label="검색어 지우기">✕</button>
           </div>
           <div class="sub-filter-row">
-            <div class="segmented" role="tablist" aria-label="표시 유형">
-              <button class="seg-btn active" data-type="all" type="button">전체</button>
-              <button class="seg-btn" data-type="phrase" type="button">회화</button>
-              <button class="seg-btn" data-type="word" type="button">필수단어</button>
+            <div class="segmented" role="group" aria-label="표시 유형">
+              <button class="seg-btn active" data-type="all" type="button" aria-pressed="true">전체</button>
+              <button class="seg-btn" data-type="phrase" type="button" aria-pressed="false">회화</button>
+              <button class="seg-btn" data-type="word" type="button" aria-pressed="false">필수단어</button>
             </div>
-            <button id="mustOnlyBtn" class="chip-toggle" type="button">⚡ 핵심만</button>
+            <button id="mustOnlyBtn" class="chip-toggle" type="button" aria-pressed="false">⚡ 핵심만</button>
           </div>
         </div>
 
         <!-- 상황 카테고리 그리드 -->
-        <div id="categoryGrid" class="cat-grid" role="tablist" aria-label="여행 상황 선택"></div>
+        <div id="categoryGrid" class="cat-grid" role="group" aria-label="여행 상황 선택"></div>
 
         <!-- 결과 헤더 -->
         <div class="list-header">
@@ -73,7 +74,7 @@
             <input id="menuSearch" type="search" placeholder="메뉴 이름, 발음, 한자 검색 (예: 네기마, 하이볼, 연어)" autocomplete="off" />
             <button id="menuSearchClear" class="clear-btn hidden" type="button" aria-label="검색어 지우기">✕</button>
           </div>
-          <div id="menuCatBar" class="chip-scroll" role="tablist" aria-label="메뉴 카테고리"></div>
+          <div id="menuCatBar" class="chip-scroll" role="group" aria-label="메뉴 카테고리"></div>
         </div>
 
         <div class="menu-banner">
@@ -91,9 +92,9 @@
       <!-- ==================== 3. 플래시카드 & 퀴즈 탭 ==================== -->
       <section id="view-quiz" class="view" aria-label="플래시카드 및 퀴즈">
         <div class="quiz-controls">
-          <div class="segmented full" role="tablist">
-            <button id="modeFlashBtn" class="seg-btn active" type="button">🎴 플래시카드</button>
-            <button id="modeChoiceBtn" class="seg-btn" type="button">🎯 4지선다 퀴즈</button>
+          <div class="segmented full" role="tablist" aria-label="퀴즈 모드">
+            <button id="modeFlashBtn" class="seg-btn active" role="tab" aria-selected="true" type="button">🎴 플래시카드</button>
+            <button id="modeChoiceBtn" class="seg-btn" role="tab" aria-selected="false" type="button">🎯 4지선다 퀴즈</button>
           </div>
           <div class="quiz-cat-row">
             <select id="quizCatSelect" class="select-input" aria-label="학습 범위 선택">
@@ -199,14 +200,14 @@
             <div class="currency-box">
               <label for="jpyInput">🇯🇵 일본 엔 (JPY)</label>
               <div class="input-with-unit">
-                <input id="jpyInput" type="number" inputmode="decimal" placeholder="1000" value="1000" />
+                <input id="jpyInput" type="number" min="0" inputmode="decimal" placeholder="1000" value="1000" />
                 <span class="unit">엔</span>
               </div>
             </div>
             <div class="currency-box highlight">
               <label for="krwInput">🇰🇷 한국 원 (KRW)</label>
               <div class="input-with-unit">
-                <input id="krwInput" type="number" inputmode="decimal" placeholder="9300" />
+                <input id="krwInput" type="number" min="0" inputmode="decimal" placeholder="9300" />
                 <span class="unit">원</span>
               </div>
             </div>

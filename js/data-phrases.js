@@ -223,7 +223,7 @@ window.TABI_PHRASES = [
   { id: 'ap-w8', cat: 'airport', type: 'word', must: false, ko: '여권 / 탑승권', koRead: '파스포토 / 토조켄', jp: 'パスポート / 搭乗券', kana: 'ぱすぽーと / とうじょうけん' },
   { id: 'ap-w9', cat: 'airport', type: 'word', must: false, ko: '수하물 / 짐', koRead: '니모츠', jp: '荷物', kana: 'にもつ' },
   { id: 'ap-w10', cat: 'airport', type: 'word', must: false, ko: '세관 / 입국심사', koRead: '제이칸 / 뉴코쿠 신사', jp: '税関 / 入国審査', kana: 'ぜいかん / にゅうこくしんさ' },
-  { id: 'ap-w11', cat: 'airport', type: 'word', must: false, ko: '동쪽·서쪽·남쪽·북쪽 출구', koRead: '히가시·니시·미나미·키타구치', jp: '東口・西口・南口・北口', kana: 'ひがしぐち・にしぐち・みなみぐち・きたぐち' },
+  { id: 'ap-w11', cat: 'airport', type: 'word', must: false, ko: '동쪽·서쪽·남쪽·북쪽 출구', koRead: '히가시구치·니시구치·미나미구치·키타구치', jp: '東口・西口・南口・北口', kana: 'ひがしぐち・にしぐち・みなみぐち・きたぐち' },
   { id: 'ap-w12', cat: 'airport', type: 'word', must: false, ko: '정산기 (요금 부족 시)', koRead: '세이산키', jp: '精算機', kana: 'せいさんき', tip: '개찰구에서 잔액이 부족할 때 노란색 精算機에서 충전·정산합니다.' },
 
   // ==================== 호텔·숙소 (hotel) ====================
@@ -249,12 +249,12 @@ window.TABI_PHRASES = [
     koRead: '쳇쿠인 마에니 니모츠오 아즈케라레마스카',
     jp: 'チェックイン前に荷物を預けられますか？',
     kana: 'ちぇっくいんまえににもつをあずけられますか？',
-    tip: '체크아웃 후 맡길 때는 チェックアウト後(아토)로 바꾸면 됩니다.'
+    tip: '체크아웃 후 맡길 때는 チェックアウト後(고)로 바꾸면 됩니다.'
   },
   {
     id: 'ht-04', cat: 'hotel', type: 'phrase', must: true,
     ko: '체크아웃 후에도 짐을 맡길 수 있나요?',
-    koRead: '쳇쿠아우토 아토모 니모츠오 아즈케라레마스카',
+    koRead: '쳇쿠아우토 고모 니모츠오 아즈케라레마스카',
     jp: 'チェックアウト後も荷物を預けられますか？',
     kana: 'ちぇっくあうとごもにもつをあずけられますか？',
     tip: '보관증(번호표)을 받으면 꼭 사진을 찍어 두세요.'
@@ -444,7 +444,7 @@ window.TABI_PHRASES = [
   {
     id: 'rs-10', cat: 'restaurant', type: 'phrase', must: true,
     ko: '새우(견과류) 알레르기가 있어요.',
-    koRead: '에비 아레루기가 아리마스',
+    koRead: '에비노 아레루기가 아리마스',
     jp: 'エビのアレルギーがあります。',
     kana: 'えびのあれるぎーがあります。',
     tip: '달걀: 卵(타마고) / 우유: 牛乳(규뉴) / 밀: 小麦(코무기) / 땅콩: ピーナッツ(피낫츠) / 게: カニ(카니)'
@@ -523,7 +523,7 @@ window.TABI_PHRASES = [
   },
   {
     id: 'rs-20', cat: 'restaurant', type: 'phrase', must: false,
-    ko: '정말 맛있었습니다! 잘 먹었습니다.',
+    ko: '잘 먹었습니다! 정말 맛있었습니다.',
     koRead: '고치소사마데시타! 오이시캇타데스',
     jp: 'ごちそうさまでした！美味しかったです。',
     kana: 'ごちそうさまでした！おいしかったです。',
@@ -533,12 +533,12 @@ window.TABI_PHRASES = [
   // 식당·카페 단어
   { id: 'rs-w1', cat: 'restaurant', type: 'word', must: true, ko: '포장 / 매장 식사', koRead: '모치카에리 / 텐나이', jp: '持ち帰り / 店内', kana: 'もちかえり / てんない' },
   { id: 'rs-w2', cat: 'restaurant', type: 'word', must: true, ko: '현금만 가능', koRead: '겐킨노미', jp: '現金のみ', kana: 'げんきんのみ', tip: '가게 입구에 이 글자가 있으면 카드 불가입니다.' },
-  { id: 'rs-w3', cat: 'restaurant', type: 'word', must: true, ko: '만석 / 대기 명단', koRead: '만세키 / 웨이팅구', jp: '満席', kana: 'まんせき' },
+  { id: 'rs-w3', cat: 'restaurant', type: 'word', must: true, ko: '만석 / 대기 명단(순번대기)', koRead: '만세키 / 준반마치', jp: '満席 / 順番待ち', kana: 'まんせき / じゅんばんまち' },
   { id: 'rs-w4', cat: 'restaurant', type: 'word', must: false, ko: '마지막 주문 (라스트오더)', koRead: '라스토 오다', jp: 'ラストオーダー (L.O.)', kana: 'らすとおーだー' },
   { id: 'rs-w5', cat: 'restaurant', type: 'word', must: false, ko: '곱빼기 / 보통 / 소자', koRead: '오모리 / 나미모리 / 쇼모리', jp: '大盛り / 並盛り / 小盛り', kana: 'おおもり / なみもり / こもり' },
   { id: 'rs-w6', cat: 'restaurant', type: 'word', must: false, ko: '정식 (세트 메뉴)', koRead: '테이쇼쿠', jp: '定食', kana: 'ていしょく' },
   { id: 'rs-w7', cat: 'restaurant', type: 'word', must: false, ko: '물수건 / 냅킨', koRead: '오시보리 / 나푸킨', jp: 'おしぼり / ナプキン', kana: 'おしぼり / なぷきん' },
-  { id: 'rs-w8', cat: 'restaurant', type: 'word', must: false, ko: '식권 자판기', koRead: '쇼쿠켄키', jp: '食券機', kana: 'しょっけんき', tip: '라멘집·규동집에서 먼저 표를 뽑아 직원에게 건네는 기계입니다.' },
+  { id: 'rs-w8', cat: 'restaurant', type: 'word', must: false, ko: '식권 자판기', koRead: '숏켄키', jp: '食券機', kana: 'しょっけんき', tip: '라멘집·규동집에서 먼저 표를 뽑아 직원에게 건네는 기계입니다.' },
   { id: 'rs-w9', cat: 'restaurant', type: 'word', must: false, ko: '세금 포함 / 세금 별도', koRead: '제이코미 / 제이베츠', jp: '税込 / 税別', kana: 'ぜいこみ / ぜいべつ' },
   { id: 'rs-w10', cat: 'restaurant', type: 'word', must: false, ko: '품절 (매진)', koRead: '우리키레', jp: '売り切れ', kana: 'うりきれ' },
 
@@ -642,7 +642,7 @@ window.TABI_PHRASES = [
   {
     id: 'iz-13', cat: 'izakaya', type: 'phrase', must: false,
     ko: '음식이 아직 안 나왔어요.',
-    koRead: '마타 료리가 키테 이마센',
+    koRead: '마다 료리가 키테 이마센',
     jp: 'まだ料理が来ていません。',
     kana: 'まだりょうりがきていません。',
     tip: '바쁜 이자카야에서 주문이 누락됐는지 확인할 때 정중하게 말하세요.'
@@ -690,13 +690,13 @@ window.TABI_PHRASES = [
 
   // 이자카야 단어
   { id: 'iz-w1', cat: 'izakaya', type: 'word', must: true, ko: '오토시 (기본안주/자릿세)', koRead: '오토시 / 오츠키다시', jp: 'お通し / お突き出し', kana: 'おとおし / おつきだし', tip: '관동에서는 お通し, 관서(오사카)에서는 突き出し라고 부릅니다.' },
-  { id: 'iz-w2', cat: 'izakaya', type: 'word', must: true, ko: '생맥주 (중/소/메가)', koRead: '나마비루 (추/쇼/메가)', jp: '生ビール (中・小・メガ)', kana: 'なまびーる' },
+  { id: 'iz-w2', cat: 'izakaya', type: 'word', must: true, ko: '생맥주 (중/소/메가)', koRead: '나마비루 (추/쇼/메가)', jp: '生ビール (中・小・メガ)', kana: 'なまびーる (ちゅう・しょう・めが)' },
   { id: 'iz-w3', cat: 'izakaya', type: 'word', must: true, ko: '술 무제한 / 음식 무제한', koRead: '노미호다이 / 타베호다이', jp: '飲み放題 / 食べ放題', kana: 'のみほうだい / たべほうだい' },
   { id: 'iz-w4', cat: 'izakaya', type: 'word', must: true, ko: '모둠 (모리아와세)', koRead: '모리아와세', jp: '盛り合わせ', kana: 'もりあわせ' },
   { id: 'iz-w5', cat: 'izakaya', type: 'word', must: false, ko: '카운터석 / 룸(개실)', koRead: '카운타세키 / 코시츠', jp: 'カウンター席 / 個室', kana: 'かうんたーせき / こしつ' },
   { id: 'iz-w6', cat: 'izakaya', type: 'word', must: false, ko: '다다미(좌식) / 호리고타츠', koRead: '자시키 / 호리고타츠', jp: '座敷 / 掘りごたつ', kana: 'ざしき / ほりごたつ', tip: '掘りごたつ는 바닥이 파여 있어 다리를 편하게 내릴 수 있는 좌식입니다.' },
   { id: 'iz-w7', cat: 'izakaya', type: 'word', must: false, ko: '원드링크제 (1인 1음료 필수)', koRead: '완 도린쿠세이', jp: 'ワンドリンク制', kana: 'わんどりんくせい' },
-  { id: 'iz-w8', cat: 'izakaya', type: 'word', must: false, ko: '마무리 식사 (해장 메뉴)', koRead: '시메', jp: '〆 (締め)', kana: 'しめ', tip: '메뉴판 맨 아래 〆 코너에는 오차즈케, 야키오니기리, 미니라멘 등이 있어요.' },
+  { id: 'iz-w8', cat: 'izakaya', type: 'word', must: false, ko: '마무리 식사 (해장 메뉴)', koRead: '시메', jp: '〆 (締め)', kana: 'しめ', speakText: 'しめ', tip: '메뉴판 맨 아래 〆 코너에는 오차즈케, 야키오니기리, 미니라멘 등이 있어요.' },
   { id: 'iz-w9', cat: 'izakaya', type: 'word', must: false, ko: '소금 / 양념(타레)', koRead: '시오 / 타레', jp: '塩 / タレ', kana: 'しお / たれ' },
   { id: 'iz-w10', cat: 'izakaya', type: 'word', must: false, ko: '드라이한 맛 / 단맛 (사케)', koRead: '카라쿠치 / 아마쿠치', jp: '辛口 / 甘口', kana: 'からくち / あまくち' },
 
@@ -707,15 +707,23 @@ window.TABI_PHRASES = [
     koRead: '멘제이 데키마스카',
     jp: '免税できますか？',
     kana: 'めんぜいできますか？',
-    tip: '면세는 세전 5,000엔 이상 구매 시 가능하며 반드시 "여권 실물"이 필요합니다.'
+    tip: '세전 5,000엔 이상 구매 시 면세 대상이며 여권 실물이 필요합니다. (2026년 11월부터 매장 결제 후 출국 공항에서 환급받는 리펀드 방식 적용)'
   },
   {
     id: 'sh-02', cat: 'shopping', type: 'phrase', must: true,
-    ko: '봉투 주세요. / 봉투 필요 없어요.',
-    koRead: '후쿠로 구다사이 / 후쿠로 이리마센',
-    jp: '袋ください。 / 袋はいりません。',
-    kana: 'ふくろください。 / ふくろはいりません。',
+    ko: '봉투 주세요.',
+    koRead: '후쿠로 구다사이',
+    jp: '袋ください。',
+    kana: 'ふくろください。',
     tip: '편의점·마트에서 직원이 거의 100% "レジ袋ご利用ですか？(봉투 쓰시나요?)"라고 물어봅니다.'
+  },
+  {
+    id: 'sh-02b', cat: 'shopping', type: 'phrase', must: true,
+    ko: '봉투는 필요 없어요.',
+    koRead: '후쿠로와 이리마센',
+    jp: '袋はいりません。',
+    kana: 'ふくろはいりません。',
+    tip: '가볍게 손을 흔들며 "다이조부데스(괜찮아요)"라고 답해도 됩니다.'
   },
   {
     id: 'sh-03', cat: 'shopping', type: 'phrase', must: true,
@@ -815,11 +823,19 @@ window.TABI_PHRASES = [
   },
   {
     id: 'sh-15', cat: 'shopping', type: 'phrase', must: false,
-    ko: '영수증 필요 없어요. / 주세요.',
-    koRead: '레시토 이리마센 / 구다사이',
-    jp: 'レシートいりません。 / ください。',
-    kana: 'れしーといりません。 / ください。',
-    tip: '면세 처리한 영수증은 귀국할 때까지 버리지 말고 보관하세요.'
+    ko: '영수증 주세요.',
+    koRead: '레시토 구다사이',
+    jp: 'レシートください。',
+    kana: 'れしーとください。',
+    tip: '면세 구매 영수증은 출국 환급 확인 때까지 버리지 말고 보관하세요.'
+  },
+  {
+    id: 'sh-15b', cat: 'shopping', type: 'phrase', must: false,
+    ko: '영수증은 필요 없어요.',
+    koRead: '레시토와 이리마센',
+    jp: 'レシートはいりません。',
+    kana: 'れしーとはいりません。',
+    tip: '편의점 등에서 소액 결제 후 영수증이 필요 없을 때 씁니다.'
   },
   {
     id: 'sh-16', cat: 'shopping', type: 'phrase', must: false,
@@ -827,7 +843,7 @@ window.TABI_PHRASES = [
     koRead: '코칸(헨핀) 데키마스카',
     jp: '交換(返品)できますか？',
     kana: 'こうかん(へんぴん)できますか？',
-    tip: '면세로 밀봉 포장된 소모품은 일본 내에서 뜯으면 안 됩니다.'
+    tip: '면세 구매 상품은 일본 내에서 사용하지 말고 미개봉 상태로 출국 시 반출 확인을 받아야 합니다.'
   },
 
   // 쇼핑·편의점 단어
@@ -837,7 +853,7 @@ window.TABI_PHRASES = [
   { id: 'sh-w4', cat: 'shopping', type: 'word', must: false, ko: '탈의실 (피팅룸)', koRead: '시차쿠시츠', jp: '試着室', kana: 'しちゃくしつ' },
   { id: 'sh-w5', cat: 'shopping', type: 'word', must: false, ko: '반값 / 30% 할인', koRead: '한가쿠 / 산짓파센토 오후', jp: '半額 / 30% OFF', kana: 'はんがく / さんじっぱーせんとおふ', tip: '저녁 시간 마트 초밥·도시락 코너에서 半額 스티커를 노려보세요!' },
   { id: 'sh-w6', cat: 'shopping', type: 'word', must: false, ko: '기념품 / 선물', koRead: '오미야게', jp: 'お土産', kana: 'おみやげ' },
-  { id: 'sh-w7', cat: 'shopping', type: 'word', must: false, ko: '소모품 / 일반품', koRead: '쇼모힌 / 잇판힌', jp: '消耗品 / 一般品', kana: 'しょうもうひん / いっぱんひん' },
+  { id: 'sh-w7', cat: 'shopping', type: 'word', must: false, ko: '면세 환급 (리펀드)', koRead: '리판도 / 칸푸', jp: 'リファンド / 還付', kana: 'りふぁんど / かんぷ', tip: '2026년 11월부터 일반품·소모품 구분 및 밀봉 포장이 폐지되고 공항 출국 시 환급 방식으로 통합되었습니다.' },
   { id: 'sh-w8', cat: 'shopping', type: 'word', must: false, ko: '유통기한', koRead: '쇼미키겐', jp: '賞味期限', kana: 'しょうみきげん' },
   { id: 'sh-w9', cat: 'shopping', type: 'word', must: false, ko: '기간 한정 / 지역 한정', koRead: '키칸 겐테이 / 치이키 겐테이', jp: '期間限定 / 地域限定', kana: 'きかんげんてい / ちいきげんてい' },
   { id: 'sh-w10', cat: 'shopping', type: 'word', must: false, ko: '잔돈 / 거스름돈', koRead: '오츠리', jp: 'お釣り', kana: 'おつり' },
@@ -934,9 +950,9 @@ window.TABI_PHRASES = [
   {
     id: 'em-12', cat: 'emergency', type: 'phrase', must: false,
     ko: '가까운 병원(약국)은 어디인가요?',
-    koRead: '치카이 뵤인(얏쿄쿠)와 도코데스카',
-    jp: '近い病院(薬局)はどこですか？',
-    kana: 'ちかいびょういん(やっきょく)はどこですか？',
+    koRead: '치카쿠노 뵤인(얏쿄쿠)와 도코데스카',
+    jp: '近くの病院(薬局)はどこですか？',
+    kana: 'ちかくのびょういん(やっきょく)はどこですか？',
     tip: '구급차가 필요할 때는 救急車を呼んでください(큐큐샤오 욘데 구다사이).'
   },
   {
@@ -974,7 +990,7 @@ window.TABI_PHRASES = [
 
   // 긴급·기본 단어
   { id: 'em-w1', cat: 'emergency', type: 'word', must: true, ko: '경찰 (110) / 파출소', koRead: '케이사츠 / 코반', jp: '警察 (110) / 交番', kana: 'けいさつ / こうばん' },
-  { id: 'em-w2', cat: 'emergency', type: 'word', must: true, ko: '구급차·소방 (119)', koRead: '큐큐샤', jp: '救急車 (119)', kana: 'きゅうきゅうしゃ' },
+  { id: 'em-w2', cat: 'emergency', type: 'word', must: true, ko: '구급차 (119)', koRead: '큐큐샤', jp: '救急車 (119)', kana: 'きゅうきゅうしゃ', tip: '화재 신고(소방차)도 동일하게 119번입니다.' },
   { id: 'em-w3', cat: 'emergency', type: 'word', must: true, ko: '약국 / 병원', koRead: '얏쿄쿠 / 뵤인', jp: '薬局 / 病院', kana: 'やっきょく / びょういん' },
   { id: 'em-w4', cat: 'emergency', type: 'word', must: false, ko: '감기약 / 해열·진통제', koRead: '카제구스리 / 게네츠 친츠자이', jp: '風邪薬 / 解熱鎮痛剤', kana: 'かぜぐすり / げねつちんつうざい' },
   { id: 'em-w5', cat: 'emergency', type: 'word', must: false, ko: '소화제 / 멀미약', koRead: '이구스리 / 요이도메', jp: '胃薬 / 酔い止め', kana: 'いぐすり / よいどめ' },
