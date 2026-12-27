@@ -1,12 +1,12 @@
-const CACHE_NAME = 'tabinote-cache-v4';
+const CACHE_NAME = 'tabinote-cache-v5';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=5',
   './manifest.webmanifest',
-  './js/data-phrases.js',
-  './js/data-menu.js',
-  './js/app.js',
+  './js/data-phrases.js?v=5',
+  './js/data-menu.js?v=5',
+  './js/app.js?v=5',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -33,26 +33,24 @@ self.addEventListener('fetch', (event) => {
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
 
-  // Stale-While-Revalidate: 오프라인 즉시 응답 + 온라인 시 백그라운드 최신본 자동 갱신
+  // Network-First: 온라인이면 항상 최신본 즉시 반영 + 캐시 갱신, 오프라인이면 캐시에서 즉시 응답
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((res) => {
-          if (res && res.status === 200 && res.type === 'basic') {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return res;
-        })
-        .catch(() => {
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(event.request, { ignoreSearch: true }).then((cached) => {
           if (cached) return cached;
           if (event.request.mode === 'navigate') {
             return caches.match('./index.html');
           }
           return Response.error();
-        });
-
-      return cached || networkFetch;
-    })
+        })
+      )
   );
 });
