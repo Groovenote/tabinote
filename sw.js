@@ -1,12 +1,14 @@
-const CACHE_NAME = 'tabinote-cache-v5';
+const CACHE_NAME = 'tabinote-cache-v6';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=5',
+  './styles.css?v=6',
   './manifest.webmanifest',
-  './js/data-phrases.js?v=5',
-  './js/data-menu.js?v=5',
-  './js/app.js?v=5',
+  './js/data-phrases.js?v=6',
+  './js/data-vocab.js?v=6',
+  './js/data-menu.js?v=6',
+  './js/data-grammar.js?v=6',
+  './js/app.js?v=6',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -33,7 +35,7 @@ self.addEventListener('fetch', (event) => {
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
 
-  // Network-First: 온라인이면 항상 최신본 즉시 반영 + 캐시 갱신, 오프라인이면 캐시에서 즉시 응답
+  // Network-First: 온라인이면 최신본 즉시 반영 + 캐시 갱신, 오프라인이면 캐시 즉시 응답
   event.respondWith(
     fetch(event.request)
       .then((res) => {

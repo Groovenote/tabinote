@@ -3,15 +3,22 @@
 
   const CATEGORIES = window.TABI_CATEGORIES || [];
   const PHRASES = window.TABI_PHRASES || [];
+  const VOCAB_CATS = window.TABI_VOCAB_CATS || [];
+  const VOCAB = window.TABI_VOCAB || [];
   const MENU_CATS = window.TABI_MENU_CATS || [];
   const MENU = window.TABI_MENU || [];
+  const GRAMMAR_UNITS = window.TABI_GRAMMAR_UNITS || [];
+  const GRAMMAR = window.TABI_GRAMMAR || [];
+  const KANA_DATA = window.TABI_KANA || { basic: [], voiced: [], yoon: [] };
+  const VERB_TABLE = window.TABI_VERB_TABLE || [];
 
   const STORAGE_KEYS = {
     FAV: 'tabinote_favs_v1',
     THEME: 'tabinote_theme_v1',
     RATE: 'tabinote_rate_v1',
     GEMINI_KEY: 'tabinote_gemini_key_v1',
-    CAM_HISTORY: 'tabinote_cam_history_v1'
+    CAM_HISTORY: 'tabinote_cam_history_v1',
+    GRAMMAR_DONE: 'tabinote_grammar_done_v1'
   };
 
   // ==================== 안전한 스토리지 헬퍼 ====================
@@ -26,13 +33,11 @@
   function safeSetStorage(key, value) {
     try {
       window.localStorage.setItem(key, value);
-    } catch (_) {
-      // Safari 스토리지 차단·사생활 보호 모드에서는 메모리 상태 유지
-    }
+    } catch (_) {}
   }
 
-  function loadInitialFavs() {
-    const raw = safeGetStorage(STORAGE_KEYS.FAV);
+  function loadStringSet(key) {
+    const raw = safeGetStorage(key);
     if (!raw) return new Set();
     try {
       const parsed = JSON.parse(raw);
@@ -61,15 +66,24 @@
   // ==================== 상태 ====================
   const state = {
     tab: 'phrases',
+    // 1. 회화
     cat: 'all',
-    type: 'all', // all | phrase | word
     mustOnly: false,
     phraseQuery: '',
+    // 2. 단어장 / 메뉴사전
+    vocabSubTab: 'vocab', // vocab | menu
+    vocabCat: 'all',
     menuCat: 'all',
-    menuQuery: '',
-    favs: loadInitialFavs(),
-    ratePer100: loadInitialRate(),
-    // 퀴즈 상태
+    vocabQuery: '',
+    // 3. 문법교재
+    grammarSubTab: 'lessons', // lessons | kana | verbs
+    grammarUnit: 'all',
+    grammarQuery: '',
+    grammarDone: loadStringSet(STORAGE_KEYS.GRAMMAR_DONE),
+    grammarOpenId: 'g-01',
+    kanaType: 'basic', // basic | voiced | yoon
+    // 4. 퀴즈·도구
+    studySubTab: 'quiz', // quiz | tools
     quizMode: 'flash', // flash | choice
     quizPool: [],
     flashIdx: 0,
@@ -78,18 +92,19 @@
     choiceScore: 0,
     choiceAnswered: false,
     choiceQuestions: [],
-    // 보여주기 모달 현재 아이템
+    // 공용
+    favs: loadStringSet(STORAGE_KEYS.FAV),
+    ratePer100: loadInitialRate(),
     modalItem: null,
     deferredInstallPrompt: null,
-    // AI 사진 번역 상태
-    camMode: 'menu', // menu | sign
+    // AI 사진 번역
+    camMode: 'menu',
     geminiKey: (safeGetStorage(STORAGE_KEYS.GEMINI_KEY) || '').trim(),
-    lastPhoto: null, // { dataUrl, base64, mimeType }
-    lastCamResult: null, // { mode, summary, items, time }
+    lastPhoto: null,
+    lastCamResult: null,
     camHistory: loadInitialCamHistory()
   };
 
-  // ==================== 유틸 & 토스트 ====================
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
@@ -133,7 +148,7 @@
     }
     saveFavs();
     renderPhrases();
-    renderMenu();
+    renderVocabView();
     renderFavorites();
     if ($('#quizCatSelect') && $('#quizCatSelect').value === 'fav') {
       buildQuizPool(true);
@@ -173,9 +188,9 @@
     return item.speakText || item.jp || item.kana || '';
   }
 
-  function speakJP(text, rate = 1.0) {
+  function speakJP(text, rate = 1.0, silentToast = false) {
     if (!('speechSynthesis' in window)) {
-      showToast('이 브라우저에서는 음성 재생을 지원하지 않아요');
+      if (!silentToast) showToast('이 브라우저에서는 음성 재생을 지원하지 않아요');
       return;
     }
     try {
@@ -191,14 +206,10 @@
         utter.rate = rate;
         if (jpVoice) utter.voice = jpVoice;
         activeUtterance = utter;
-        utter.onend = () => {
-          if (activeUtterance === utter) activeUtterance = null;
-        };
-        utter.onerror = () => {
-          if (activeUtterance === utter) activeUtterance = null;
-        };
+        utter.onend = () => { if (activeUtterance === utter) activeUtterance = null; };
+        utter.onerror = () => { if (activeUtterance === utter) activeUtterance = null; };
         synth.speak(utter);
-        showToast(rate < 0.8 ? '🐢 천천히 재생 중...' : '🔊 일본어 재생 중...');
+        if (!silentToast) showToast(rate < 0.8 ? '🐢 천천히 재생 중...' : '🔊 일본어 재생 중...');
       };
 
       if (synth.speaking || synth.pending) {
@@ -208,7 +219,7 @@
         doSpeak();
       }
     } catch (_) {
-      showToast('음성 재생에 실패했어요');
+      if (!silentToast) showToast('음성 재생에 실패했어요');
     }
   }
 
@@ -233,15 +244,10 @@
   }
 
   function updateOnlineStatus() {
-    const badge = $('#offlineBadge');
-    if (navigator.onLine) {
-      badge.classList.add('hidden');
-    } else {
-      badge.classList.remove('hidden');
-    }
+    $('#offlineBadge').classList.toggle('hidden', navigator.onLine);
   }
 
-  // ==================== 공통 카드 HTML ====================
+  // ==================== 공용 카드 HTML ====================
   function buildCardHTML(item, badgeLabel) {
     const isFav = state.favs.has(item.id);
     const tipText = item.tip || item.desc || '';
@@ -251,7 +257,7 @@
           <div class="card-badges">
             <span class="badge">${escapeHtml(badgeLabel)}</span>
             ${item.must ? '<span class="badge must">필수</span>' : ''}
-            ${item.type === 'word' ? '<span class="badge word">단어</span>' : ''}
+            ${item.tag ? `<span class="badge word">${escapeHtml(item.tag)}</span>` : ''}
           </div>
           <button class="fav-btn ${isFav ? 'active' : ''}" data-action="fav" data-id="${escapeHtml(item.id)}" type="button" aria-label="${isFav ? '즐겨찾기 해제' : '즐겨찾기 추가'}">
             ${isFav ? '★' : '☆'}
@@ -272,7 +278,7 @@
   }
 
   function findItemById(id) {
-    return PHRASES.find((x) => x.id === id) || MENU.find((x) => x.id === id) || null;
+    return PHRASES.find((x) => x.id === id) || VOCAB.find((x) => x.id === id) || MENU.find((x) => x.id === id) || null;
   }
 
   function bindCardEvents(container) {
@@ -284,22 +290,21 @@
       const item = findItemById(id);
       if (!item) return;
 
-      if (action === 'fav') {
-        toggleFav(id);
-      } else if (action === 'speak') {
-        speakJP(getSpeakText(item), 1.0);
-      } else if (action === 'slow') {
-        speakJP(getSpeakText(item), 0.68);
-      } else if (action === 'show') {
-        openShowModal(item);
-      }
+      if (action === 'fav') toggleFav(id);
+      else if (action === 'speak') speakJP(getSpeakText(item), 1.0);
+      else if (action === 'slow') speakJP(getSpeakText(item), 0.68);
+      else if (action === 'show') openShowModal(item);
     });
   }
 
   // ==================== 1. 상황회화 탭 ====================
+  function getCatName(catId) {
+    const found = CATEGORIES.find((c) => c.id === catId);
+    return found ? `${found.icon} ${found.shortName}` : '회화';
+  }
+
   function renderCategoryGrid() {
-    const grid = $('#categoryGrid');
-    grid.innerHTML = CATEGORIES.map((c) => {
+    $('#categoryGrid').innerHTML = CATEGORIES.map((c) => {
       const cnt = PHRASES.filter((p) => p.cat === c.id).length;
       const active = state.cat === c.id;
       return `
@@ -312,16 +317,10 @@
     }).join('');
   }
 
-  function getCatName(catId) {
-    const found = CATEGORIES.find((c) => c.id === catId);
-    return found ? `${found.icon} ${found.shortName}` : '여행';
-  }
-
   function renderPhrases() {
     const q = state.phraseQuery.trim().toLowerCase();
     const filtered = PHRASES.filter((item) => {
       if (state.cat !== 'all' && item.cat !== state.cat) return false;
-      if (state.type !== 'all' && item.type !== state.type) return false;
       if (state.mustOnly && !item.must) return false;
       if (q) {
         const hay = `${item.ko} ${item.koRead} ${item.jp} ${item.kana} ${item.tip || ''}`.toLowerCase();
@@ -330,73 +329,219 @@
       return true;
     });
 
-    const title = state.cat === 'all' ? '전체 상황 표현' : getCatName(state.cat);
+    const title = state.cat === 'all' ? '전체 필수 회화' : getCatName(state.cat);
     $('#phraseListTitle').textContent = q ? `"${state.phraseQuery}" 검색 결과` : title;
     $('#phraseCount').textContent = `${filtered.length}개`;
 
     const listEl = $('#phraseList');
     if (filtered.length === 0) {
-      listEl.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-emoji">🔍</div>
-          <p>조건에 맞는 표현이 없어요.<br/>다른 키워드나 필터로 찾아보세요.</p>
-        </div>
-      `;
+      listEl.innerHTML = `<div class="empty-state"><div class="empty-emoji">🔍</div><p>조건에 맞는 회화가 없어요.<br/>다른 키워드나 상황으로 찾아보세요.</p></div>`;
       return;
     }
-
     listEl.innerHTML = filtered.map((item) => buildCardHTML(item, getCatName(item.cat))).join('');
   }
 
-  // ==================== 2. 메뉴판 사전 탭 ====================
+  // ==================== 2. 단어장 & 메뉴사전 통합 탭 ====================
+  function getVocabCatName(catId) {
+    const found = VOCAB_CATS.find((c) => c.id === catId);
+    return found ? `${found.icon} ${found.name}` : '단어';
+  }
+
   function getMenuCatName(catId) {
     const found = MENU_CATS.find((c) => c.id === catId);
     return found ? `${found.icon} ${found.name}` : '메뉴';
   }
 
-  function renderMenuCatBar() {
-    const bar = $('#menuCatBar');
-    let html = `<button class="cat-chip ${state.menuCat === 'all' ? 'active' : ''}" data-mcat="all" type="button" aria-pressed="${state.menuCat === 'all'}">전체 (${MENU.length})</button>`;
-    MENU_CATS.forEach((c) => {
-      const cnt = MENU.filter((m) => m.cat === c.id).length;
-      const active = state.menuCat === c.id;
-      html += `<button class="cat-chip ${active ? 'active' : ''}" data-mcat="${c.id}" type="button" aria-pressed="${active}">${c.icon} ${escapeHtml(c.name)} (${cnt})</button>`;
-    });
-    bar.innerHTML = html;
+  function renderVocabCatBar() {
+    const bar = $('#vocabCatBar');
+    if (state.vocabSubTab === 'vocab') {
+      let html = `<button class="cat-chip ${state.vocabCat === 'all' ? 'active' : ''}" data-vcat="all" type="button">전체 (${VOCAB.length})</button>`;
+      VOCAB_CATS.forEach((c) => {
+        const cnt = VOCAB.filter((v) => v.cat === c.id).length;
+        html += `<button class="cat-chip ${state.vocabCat === c.id ? 'active' : ''}" data-vcat="${c.id}" type="button">${c.icon} ${escapeHtml(c.name)} (${cnt})</button>`;
+      });
+      bar.innerHTML = html;
+    } else {
+      let html = `<button class="cat-chip ${state.menuCat === 'all' ? 'active' : ''}" data-vcat="all" type="button">전체 (${MENU.length})</button>`;
+      MENU_CATS.forEach((c) => {
+        const cnt = MENU.filter((m) => m.cat === c.id).length;
+        html += `<button class="cat-chip ${state.menuCat === c.id ? 'active' : ''}" data-vcat="${c.id}" type="button">${c.icon} ${escapeHtml(c.name)} (${cnt})</button>`;
+      });
+      bar.innerHTML = html;
+    }
   }
 
-  function renderMenu() {
-    const q = state.menuQuery.trim().toLowerCase();
-    const filtered = MENU.filter((item) => {
-      if (state.menuCat !== 'all' && item.cat !== state.menuCat) return false;
+  function renderVocabView() {
+    const isMenu = state.vocabSubTab === 'menu';
+    $('#vocabMenuBanner').classList.toggle('hidden', !isMenu);
+    $('#vocabSearchIcon').textContent = isMenu ? '🍢' : '📖';
+    $('#vocabSearch').placeholder = isMenu
+      ? '메뉴 검색 (예: 네기마, 하이볼, 연어, 라멘...)'
+      : '필수 단어 검색 (예: 먹다, 비싸다, 오른쪽, 약국...)';
+
+    const q = state.vocabQuery.trim().toLowerCase();
+    const source = isMenu ? MENU : VOCAB;
+    const activeCat = isMenu ? state.menuCat : state.vocabCat;
+
+    const filtered = source.filter((item) => {
+      if (activeCat !== 'all' && item.cat !== activeCat) return false;
       if (q) {
-        const hay = `${item.ko} ${item.koRead} ${item.jp} ${item.kana} ${item.desc || ''}`.toLowerCase();
+        const hay = `${item.ko} ${item.koRead} ${item.jp} ${item.kana} ${item.tag || ''} ${item.tip || ''} ${item.desc || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
-    $('#menuListTitle').textContent = q
-      ? `"${state.menuQuery}" 메뉴 검색`
-      : state.menuCat === 'all'
-      ? '전체 메뉴판 단어'
-      : getMenuCatName(state.menuCat);
-    $('#menuCount').textContent = `${filtered.length}개`;
+    const baseTitle = isMenu
+      ? activeCat === 'all' ? '전체 메뉴판 단어' : getMenuCatName(activeCat)
+      : activeCat === 'all' ? '전체 일본어 필수 단어' : getVocabCatName(activeCat);
+    $('#vocabListTitle').textContent = q ? `"${state.vocabQuery}" 검색 결과` : baseTitle;
+    $('#vocabCount').textContent = `${filtered.length}개`;
 
-    const listEl = $('#menuList');
+    const listEl = $('#vocabList');
     if (filtered.length === 0) {
-      listEl.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-emoji">🍢</div>
-          <p>찾는 메뉴 단어가 없어요.</p>
-        </div>
-      `;
+      listEl.innerHTML = `<div class="empty-state"><div class="empty-emoji">${isMenu ? '🍢' : '📖'}</div><p>찾는 단어가 없어요.</p></div>`;
       return;
     }
-    listEl.innerHTML = filtered.map((item) => buildCardHTML(item, getMenuCatName(item.cat))).join('');
+    listEl.innerHTML = filtered
+      .map((item) => buildCardHTML(item, isMenu ? getMenuCatName(item.cat) : getVocabCatName(item.cat)))
+      .join('');
   }
 
-  // ==================== 3. 플래시카드 & 4지선다 퀴즈 ====================
+  // ==================== 3. 일본어 문법·교재 탭 ====================
+  function updateGrammarProgress() {
+    const total = GRAMMAR.length;
+    const done = GRAMMAR.filter((g) => state.grammarDone.has(g.id)).length;
+    $('#grammarDoneCount').textContent = `${done} / ${total}강 완료`;
+    $('#grammarProgressFill').style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+  }
+
+  function renderGrammarUnitBar() {
+    let html = `<button class="cat-chip ${state.grammarUnit === 'all' ? 'active' : ''}" data-gunit="all" type="button">전체 (${GRAMMAR.length}강)</button>`;
+    GRAMMAR_UNITS.forEach((u) => {
+      const cnt = GRAMMAR.filter((g) => g.unit === u.id).length;
+      html += `<button class="cat-chip ${state.grammarUnit === u.id ? 'active' : ''}" data-gunit="${u.id}" type="button">${escapeHtml(u.short)} (${cnt})</button>`;
+    });
+    $('#grammarUnitBar').innerHTML = html;
+  }
+
+  function renderGrammarList() {
+    updateGrammarProgress();
+    const q = state.grammarQuery.trim().toLowerCase();
+    const filtered = GRAMMAR.filter((g) => {
+      if (state.grammarUnit !== 'all' && g.unit !== state.grammarUnit) return false;
+      if (q) {
+        const exText = g.examples.map((e) => `${e.jp} ${e.ko} ${e.koRead}`).join(' ');
+        const hay = `${g.title} ${g.formula} ${g.summary} ${g.level} ${g.tip || ''} ${exText}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const listEl = $('#grammarList');
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="empty-state"><div class="empty-emoji">📘</div><p>검색된 문법 강의가 없어요.</p></div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((g) => {
+        const isDone = state.grammarDone.has(g.id);
+        const isOpen = state.grammarOpenId === g.id || Boolean(q);
+        const numStr = String(g.num).padStart(2, '0');
+        return `
+          <article class="grammar-card ${isDone ? 'done' : ''}" data-gid="${g.id}">
+            <button class="grammar-head-btn" data-gaction="toggle" data-gid="${g.id}" type="button" aria-expanded="${isOpen}">
+              <div class="grammar-head-top">
+                <div class="grammar-head-badges">
+                  <span class="grammar-num">${numStr}강</span>
+                  <span class="badge accent">${escapeHtml(g.level)}</span>
+                  ${isDone ? '<span class="grammar-done-tag">✅ 완료</span>' : ''}
+                </div>
+                <span class="grammar-arrow">${isOpen ? '▴' : '▾'}</span>
+              </div>
+              <h3 class="grammar-title">${escapeHtml(g.title)}</h3>
+              <div class="grammar-formula-pill">${escapeHtml(g.formula)}</div>
+            </button>
+            <div class="grammar-body ${isOpen ? '' : 'hidden'}">
+              <p class="grammar-summary">${escapeHtml(g.summary)}</p>
+              <div class="grammar-ex-list">
+                ${g.examples
+                  .map(
+                    (ex, ei) => `
+                    <div class="grammar-ex-item">
+                      <div class="grammar-ex-text">
+                        <div class="grammar-ex-jp">${escapeHtml(ex.jp)}</div>
+                        <div class="grammar-ex-read">${escapeHtml(ex.koRead)}</div>
+                        <div class="grammar-ex-ko">${escapeHtml(ex.ko)}</div>
+                      </div>
+                      <button class="mini-pill icon-only" data-gaction="speak-ex" data-gid="${g.id}" data-eidx="${ei}" type="button" aria-label="예문 발음 듣기">🔊</button>
+                    </div>
+                  `
+                  )
+                  .join('')}
+              </div>
+              ${g.tip ? `<p class="card-tip">💡 ${escapeHtml(g.tip)}</p>` : ''}
+              <div class="grammar-footer">
+                <button class="done-toggle-btn ${isDone ? 'active' : ''}" data-gaction="done" data-gid="${g.id}" type="button">
+                  ${isDone ? '✅ 공부 완료됨 (취소)' : '☑️ 이 강의 공부 완료'}
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function renderKanaTable() {
+    const rows = KANA_DATA[state.kanaType] || [];
+    const isYoon = state.kanaType === 'yoon';
+    $('#kanaTableWrap').innerHTML = rows
+      .map(
+        (r) => `
+        <div class="kana-row ${isYoon ? 'cols-3' : ''}">
+          <div class="kana-row-label">${escapeHtml(r.row)}</div>
+          ${r.items
+            .map((cell) => {
+              if (!cell) return '<div class="kana-empty"></div>';
+              const [hira, kata, ko] = cell;
+              return `
+                <button class="kana-cell" data-kana-say="${escapeHtml(hira)}" type="button">
+                  <span class="kana-hira">${escapeHtml(hira)}</span>
+                  <span class="kana-kata">${escapeHtml(kata)}</span>
+                  <span class="kana-ko">${escapeHtml(ko)}</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  function renderVerbTable() {
+    $('#verbTableBody').innerHTML = VERB_TABLE.map(
+      (v) => `
+      <tr>
+        <td>
+          <button class="verb-say-btn" data-vsay="${escapeHtml(v.dict)}" type="button">
+            ${escapeHtml(v.dict)}
+            <span class="verb-meta">${escapeHtml(v.ko)} · ${escapeHtml(v.group)}</span>
+          </button>
+        </td>
+        <td><button class="verb-say-btn" data-vsay="${escapeHtml(v.masu)}" type="button">${escapeHtml(v.masu)}</button></td>
+        <td><button class="verb-say-btn" data-vsay="${escapeHtml(v.te)}" type="button">${escapeHtml(v.te)}</button></td>
+        <td><button class="verb-say-btn" data-vsay="${escapeHtml(v.nai)}" type="button">${escapeHtml(v.nai)}</button></td>
+        <td><button class="verb-say-btn" data-vsay="${escapeHtml(v.ta)}" type="button">${escapeHtml(v.ta)}</button></td>
+        <td><button class="verb-say-btn" data-vsay="${escapeHtml(v.pot)}" type="button">${escapeHtml(v.pot)}</button></td>
+      </tr>
+    `
+    ).join('');
+  }
+
+  // ==================== 4. 퀴즈 (플래시카드 & 4지선다) ====================
   function shuffle(arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -406,15 +551,48 @@
     return a;
   }
 
+  function getGrammarExampleItems() {
+    const out = [];
+    GRAMMAR.forEach((g) => {
+      g.examples.forEach((ex, i) => {
+        out.push({
+          id: `${g.id}-e${i}`,
+          cat: 'grammar',
+          label: `📘 ${String(g.num).padStart(2, '0')}강 문법`,
+          jp: ex.jp,
+          kana: ex.kana,
+          koRead: ex.koRead,
+          ko: ex.ko
+        });
+      });
+    });
+    return out;
+  }
+
+  function getItemBadgeLabel(item) {
+    if (item.label) return item.label;
+    if (PHRASES.some((p) => p.id === item.id)) return getCatName(item.cat);
+    if (VOCAB.some((v) => v.id === item.id)) return getVocabCatName(item.cat);
+    return getMenuCatName(item.cat);
+  }
+
   function buildQuizPool(silent = false) {
     const scope = $('#quizCatSelect').value;
     let pool = [];
     if (scope === 'all') {
-      pool = [...PHRASES, ...MENU];
+      pool = [...PHRASES, ...VOCAB, ...MENU];
     } else if (scope === 'must') {
       pool = PHRASES.filter((p) => p.must);
     } else if (scope === 'fav') {
-      pool = [...PHRASES, ...MENU].filter((x) => state.favs.has(x.id));
+      pool = [...PHRASES, ...VOCAB, ...MENU].filter((x) => state.favs.has(x.id));
+    } else if (scope === 'vocab') {
+      pool = [...VOCAB];
+    } else if (scope === 'v-verb') {
+      pool = VOCAB.filter((v) => v.cat === 'verb');
+    } else if (scope === 'v-adj') {
+      pool = VOCAB.filter((v) => v.cat === 'adj');
+    } else if (scope === 'grammar') {
+      pool = getGrammarExampleItems();
     } else if (scope === 'menu') {
       pool = [...MENU];
     } else {
@@ -422,7 +600,7 @@
     }
 
     if (pool.length === 0) {
-      if (!silent) showToast('선택한 범위에 항목이 없어 필수 표현으로 불러왔어요');
+      if (!silent) showToast('선택한 범위에 항목이 없어 필수 회화로 불러왔어요');
       pool = PHRASES.filter((p) => p.must);
     }
 
@@ -441,7 +619,6 @@
     const inner = card.querySelector('.flash-card-inner');
 
     if (instantReset && card.classList.contains('flipped') && inner) {
-      // 다음 카드 정답이 되돌아가며 0.2초 노출되는 현상 방지
       inner.style.transition = 'none';
       card.classList.remove('flipped');
       void inner.offsetHeight;
@@ -450,8 +627,7 @@
       card.classList.remove('flipped');
     }
 
-    const label = PHRASES.some((p) => p.id === item.id) ? getCatName(item.cat) : getMenuCatName(item.cat);
-    $('#flashCatTag').textContent = label;
+    $('#flashCatTag').textContent = getItemBadgeLabel(item);
     $('#flashFrontText').textContent = item.ko;
     $('#flashBackRead').textContent = item.koRead;
     $('#flashBackJp').textContent = item.jp;
@@ -465,7 +641,7 @@
   }
 
   function initChoiceQuiz() {
-    const allItems = [...PHRASES, ...MENU];
+    const allItems = [...PHRASES, ...VOCAB, ...MENU, ...getGrammarExampleItems()];
     const pool = state.quizPool.length >= 1 ? state.quizPool : shuffle(allItems);
     const totalQ = Math.min(10, pool.length);
     state.choiceQuestions = pool.slice(0, totalQ).map((correct) => {
@@ -480,10 +656,7 @@
         distractors.push(cand);
         if (distractors.length === 3) break;
       }
-      return {
-        correct,
-        options: shuffle([correct, ...distractors])
-      };
+      return { correct, options: shuffle([correct, ...distractors]) };
     });
     state.choiceIdx = 0;
     state.choiceScore = 0;
@@ -502,12 +675,10 @@
     $('#choiceScoreText').textContent = `정답: ${state.choiceScore}`;
     $('#choiceProgressFill').style.width = `${Math.round(((state.choiceIdx + 1) / total) * 100)}%`;
 
-    const label = PHRASES.some((p) => p.id === q.correct.id) ? getCatName(q.correct.cat) : getMenuCatName(q.correct.cat);
-    $('#choiceCatTag').textContent = label;
+    $('#choiceCatTag').textContent = getItemBadgeLabel(q.correct);
     $('#choiceQuestion').textContent = q.correct.ko;
 
-    const optsEl = $('#choiceOptions');
-    optsEl.innerHTML = q.options
+    $('#choiceOptions').innerHTML = q.options
       .map(
         (opt, i) => `
         <button class="choice-opt" data-opt-idx="${i}" type="button">
@@ -528,7 +699,6 @@
     const q = state.choiceQuestions[state.choiceIdx];
     const chosen = q.options[optIdx];
     const isRight = chosen.id === q.correct.id;
-
     if (isRight) state.choiceScore += 1;
 
     $$('#choiceOptions .choice-opt').forEach((btn, idx) => {
@@ -556,11 +726,11 @@
     const total = state.choiceQuestions.length;
     const pct = Math.round((state.choiceScore / total) * 100);
     $('#choiceResultEmoji').textContent = pct >= 80 ? '🏆' : pct >= 50 ? '👏' : '🔥';
-    $('#choiceResultTitle').textContent = pct >= 80 ? '일본 여행 준비 완료!' : pct >= 50 ? '꽤 잘 아시네요!' : '조금만 더 익혀볼까요?';
+    $('#choiceResultTitle').textContent = pct >= 80 ? '일본어 마스터 중!' : pct >= 50 ? '꽤 잘 아시네요!' : '조금만 더 익혀볼까요?';
     $('#choiceResultScore').textContent = `${total}문제 중 ${state.choiceScore}개 정답 (${pct}점)`;
   }
 
-  // ==================== 4. 환율 계산기 & 일본어 숫자 읽기 ====================
+  // ==================== 5. 환율 계산기 & 일본어 숫자 읽기 ====================
   function numberToJapanese(num) {
     const n = Math.max(0, Math.round(Number(num) || 0));
     if (n === 0) return { kana: 'ぜろえん', ko: '제로 엔', jp: '0円' };
@@ -597,13 +767,8 @@
         else { kana += onesKana[ten] + 'じゅう'; ko.push(onesKo[ten] + '주'); }
       }
       if (one > 0) {
-        if (beforeYen && one === 4) {
-          kana += 'よ';
-          ko.push('요');
-        } else {
-          kana += onesKana[one];
-          ko.push(onesKo[one]);
-        }
+        if (beforeYen && one === 4) { kana += 'よ'; ko.push('요'); }
+        else { kana += onesKana[one]; ko.push(onesKo[one]); }
       }
       return { kana, ko: ko.join(' ') };
     }
@@ -612,7 +777,6 @@
     const rest = n % 10000;
     let totalKana = '';
     const totalKo = [];
-
     if (man > 0) {
       const m = under10000(man, true, false);
       totalKana += m.kana + 'まん';
@@ -624,11 +788,7 @@
       totalKo.push(r.ko);
     }
 
-    return {
-      kana: totalKana + 'えん',
-      ko: totalKo.join(' ') + ' 엔',
-      jp: `${n.toLocaleString()}円`
-    };
+    return { kana: totalKana + 'えん', ko: totalKo.join(' ') + ' 엔', jp: `${n.toLocaleString()}円` };
   }
 
   function getSanitizedJpy() {
@@ -646,8 +806,7 @@
       return;
     }
     const jpy = getSanitizedJpy();
-    const krw = Math.round((jpy * state.ratePer100) / 100);
-    $('#krwInput').value = String(krw);
+    $('#krwInput').value = String(Math.round((jpy * state.ratePer100) / 100));
     updateCalcExtras(jpy);
   }
 
@@ -723,9 +882,9 @@
     renderGrid($('#itemCounterGrid'), items);
   }
 
-  // ==================== 5. 즐겨찾기 탭 ====================
+  // ==================== 6. 즐겨찾기 뷰 ====================
   function renderFavorites() {
-    const all = [...PHRASES, ...MENU];
+    const all = [...PHRASES, ...VOCAB, ...MENU];
     const favItems = all.filter((x) => state.favs.has(x.id));
     $('#favCount').textContent = `${favItems.length}개`;
     updateFavBadge();
@@ -734,20 +893,15 @@
       listEl.innerHTML = `
         <div class="empty-state">
           <div class="empty-emoji">⭐</div>
-          <p>아직 저장한 표현이 없어요.<br/>카드 오른쪽 위 <strong>☆</strong> 버튼을 눌러 자주 쓰는 표현을 모아두세요!</p>
+          <p>아직 저장한 표현·단어가 없어요.<br/>카드 오른쪽 위 <strong>☆</strong> 버튼을 눌러 나만의 단어장을 모아두세요!</p>
         </div>
       `;
       return;
     }
-    listEl.innerHTML = favItems
-      .map((item) => {
-        const label = PHRASES.some((p) => p.id === item.id) ? getCatName(item.cat) : getMenuCatName(item.cat);
-        return buildCardHTML(item, label);
-      })
-      .join('');
+    listEl.innerHTML = favItems.map((item) => buildCardHTML(item, getItemBadgeLabel(item))).join('');
   }
 
-  // ==================== 6. AI 사진 번역 (Gemini Vision) ====================
+  // ==================== 7. AI 사진 번역 (Gemini Vision) ====================
   function updateApiKeyUI() {
     const hasKey = Boolean(state.geminiKey);
     const status = $('#apiKeyStatus');
@@ -758,12 +912,8 @@
       status.classList.toggle('word', hasKey);
       status.classList.toggle('must', !hasKey);
     }
-    if (input && !input.value && hasKey) {
-      input.value = state.geminiKey;
-    }
-    if (panel && !hasKey) {
-      panel.classList.remove('hidden');
-    }
+    if (input && !input.value && hasKey) input.value = state.geminiKey;
+    if (panel && !hasKey) panel.classList.remove('hidden');
   }
 
   function saveCameraHistory(entry) {
@@ -818,12 +968,10 @@
           const canvas = document.createElement('canvas');
           canvas.width = width;
           canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
+          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          const base64 = dataUrl.split(',')[1];
           URL.revokeObjectURL(objUrl);
-          resolve({ dataUrl, base64, mimeType: 'image/jpeg' });
+          resolve({ dataUrl, base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' });
         } catch (err) {
           URL.revokeObjectURL(objUrl);
           reject(err);
@@ -843,97 +991,49 @@
         '당신은 일본 여행자용 메뉴판 번역 전문가입니다.',
         '사진 속 일본어 메뉴판(손글씨, 세로쓰기, 어두운 조명 포함)에서 음식/음료 항목을 최대 25개까지 정확히 읽어 주세요.',
         '반드시 아래 JSON 스키마로만 응답하세요:',
-        '{',
-        '  "summary": "이 메뉴판의 한 줄 한국어 요약 (예: 야키토리·하이볼 위주의 이자카야 메뉴판)",',
-        '  "items": [',
-        '    {',
-        '      "jp": "일본어 메뉴명 원문",',
-        '      "kana": "히라가나/가타카나 읽기",',
-        '      "koRead": "한국인이 그대로 읽을 수 있는 자연스러운 한글 발음",',
-        '      "ko": "자연스러운 한국어 메뉴명",',
-        '      "priceYen": 580,',
-        '      "desc": "주재료·맛·특징 한 줄 설명 (추천 메뉴면 추천 표시)",',
-        '      "allergy": "알레르기 주의 재료가 있으면 짧게, 없으면 빈 문자열"',
-        '    }',
-        '  ]',
-        '}',
-        '가격이 안 보이면 priceYen은 null로 두세요. 사진에 일본어 텍스트가 없으면 items를 빈 배열로 두고 summary에 안내 문구를 넣으세요.'
+        '{"summary":"한 줄 요약","items":[{"jp":"원문","kana":"히라가나","koRead":"한글 발음","ko":"자연스러운 한국어 메뉴명","priceYen":580,"desc":"재료·맛 한 줄 설명","allergy":"알레르기 재료 또는 빈 문자열"}]}',
+        '가격이 안 보이면 priceYen은 null로 두세요.'
       ].join('\n');
     }
     return [
       '당신은 일본 여행자용 간판·안내문·표지판·약국 설명서 번역 전문가입니다.',
-      '사진 속 일본어 텍스트를 한국어로 이해하기 쉽게 번역하고 여행자가 꼭 알아야 할 주의사항을 정리해 주세요.',
+      '사진 속 일본어 텍스트를 한국어로 이해하기 쉽게 번역해 주세요.',
       '반드시 아래 JSON 스키마로만 응답하세요:',
-      '{',
-      '  "summary": "사진 전체의 핵심 의미 및 여행자 행동/주의사항 1~2줄 요약",',
-      '  "items": [',
-      '    {',
-      '      "jp": "핵심 일본어 문장 또는 표지 원문",',
-      '      "kana": "히라가나 읽기",',
-      '      "koRead": "자연스러운 한글 발음",',
-      '      "ko": "자연스러운 한국어 번역",',
-      '      "desc": "상황별 부가 설명 또는 주의사항 (없으면 빈 문자열)"',
-      '    }',
-      '  ]',
-      '}',
-      '사진에 일본어가 없으면 items를 빈 배열로 두고 summary에 안내 문구를 넣으세요.'
+      '{"summary":"전체 핵심 요약","items":[{"jp":"원문","kana":"히라가나","koRead":"한글 발음","ko":"자연스러운 한국어 번역","desc":"부가 설명 또는 빈 문자열"}]}'
     ].join('\n');
   }
 
   function parseJsonSafe(rawText) {
-    const cleaned = String(rawText || '')
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, '')
-      .trim();
+    const cleaned = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
     return JSON.parse(cleaned);
   }
 
   async function callGeminiVision(base64, mimeType, mode) {
     const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
     let lastErr = null;
-
     for (const model of models) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.geminiKey)}`;
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: buildVisionPrompt(mode) },
-                { inline_data: { mime_type: mimeType, data: base64 } }
-              ]
-            }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2
-          }
+          contents: [{ parts: [{ text: buildVisionPrompt(mode) }, { inline_data: { mime_type: mimeType, data: base64 } }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
         })
       });
-
       if (res.ok) {
         const data = await res.json();
         const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!text) throw new Error('번역 결과를 받지 못했어요. 사진을 조금 더 선명하게 찍어 주세요.');
         return parseJsonSafe(text);
       }
-
       const errData = await res.json().catch(() => ({}));
       const msg = errData?.error?.message || `HTTP ${res.status}`;
-      if (res.status === 400 && /API key/i.test(msg)) {
-        throw new Error('API 키가 올바르지 않습니다. 🔑 API 키 설정에서 키를 다시 확인해 주세요.');
-      }
-      if (res.status === 403) {
-        throw new Error('API 키 권한 오류입니다. Google AI Studio에서 새 키를 발급받아 입력해 주세요.');
-      }
-      lastErr = new Error(res.status === 429 ? '무료 사용량 한도에 잠시 도달했습니다. 1분 후 다시 시도해 주세요.' : `번역 요청 실패 (${msg})`);
-      // 404/429/503이면 다음 폴백 모델 재시도
+      if (res.status === 400 && /API key/i.test(msg)) throw new Error('API 키가 올바르지 않습니다. 🔑 API 키 설정을 확인해 주세요.');
+      if (res.status === 403) throw new Error('API 키 권한 오류입니다. Google AI Studio에서 새 키를 확인해 주세요.');
+      lastErr = new Error(res.status === 429 ? '사용량 한도에 잠시 도달했습니다. 1분 후 다시 시도해 주세요.' : `번역 요청 실패 (${msg})`);
       if (![404, 429, 503].includes(res.status)) break;
     }
-
     throw lastErr || new Error('번역 중 오류가 발생했어요.');
   }
 
@@ -969,12 +1069,7 @@
     }
 
     if (items.length === 0) {
-      listEl.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-emoji">📷</div>
-          <p>인식된 일본어 항목이 없어요.<br/>글자가 또렷하게 나오도록 가까이서 다시 찍어 보세요.</p>
-        </div>
-      `;
+      listEl.innerHTML = `<div class="empty-state"><div class="empty-emoji">📷</div><p>인식된 일본어 항목이 없어요.<br/>글자가 또렷하게 나오도록 가까이서 다시 찍어 보세요.</p></div>`;
       wrap.classList.remove('hidden');
       return;
     }
@@ -1027,39 +1122,27 @@
   async function runPhotoTranslation() {
     const errBox = $('#cameraErrorBox');
     errBox.classList.add('hidden');
-
     if (!navigator.onLine) {
-      errBox.textContent = '📡 현재 오프라인 상태입니다. 사진 번역은 인터넷 연결이 필요해요. 오프라인에서는 아래 🍢 메뉴사전을 이용해 보세요!';
+      errBox.textContent = '📡 현재 오프라인 상태입니다. 오프라인에서는 📚 단어장의 메뉴판 사전을 이용해 보세요!';
       errBox.classList.remove('hidden');
       return;
     }
-
     if (!state.geminiKey) {
       $('#apiKeyPanel').classList.remove('hidden');
-      errBox.textContent = '🔑 먼저 위 설정창에서 Google Gemini 무료 API 키를 1회 입력·저장해 주세요.';
+      errBox.textContent = '🔑 먼저 위 설정창에서 Google Gemini API 키를 1회 입력·저장해 주세요.';
       errBox.classList.remove('hidden');
       return;
     }
-
     if (!state.lastPhoto) return;
 
     const loading = $('#cameraLoading');
-    $('#cameraLoadingText').textContent =
-      state.camMode === 'menu'
-        ? '🍜 AI가 메뉴판 글자와 가격을 읽고 한국어로 정리 중...'
-        : '🪧 AI가 간판·안내문을 읽고 번역하는 중...';
+    $('#cameraLoadingText').textContent = state.camMode === 'menu' ? '🍜 AI가 메뉴판을 번역하는 중...' : '🪧 AI가 안내문을 번역하는 중...';
     loading.classList.remove('hidden');
-
     try {
       const parsed = await callGeminiVision(state.lastPhoto.base64, state.lastPhoto.mimeType, state.camMode);
       const now = new Date();
       const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      const resultObj = {
-        mode: state.camMode,
-        summary: parsed.summary || '',
-        items: Array.isArray(parsed.items) ? parsed.items : [],
-        time: timeStr
-      };
+      const resultObj = { mode: state.camMode, summary: parsed.summary || '', items: Array.isArray(parsed.items) ? parsed.items : [], time: timeStr };
       renderCameraResult(resultObj);
       if (resultObj.items.length > 0) {
         saveCameraHistory(resultObj);
@@ -1091,14 +1174,8 @@
 
   async function testGeminiApiKey() {
     const key = ($('#geminiKeyInput').value || '').trim();
-    if (!key) {
-      showToast('API 키를 먼저 입력해 주세요');
-      return;
-    }
-    if (!navigator.onLine) {
-      showToast('인터넷 연결 후 테스트해 주세요');
-      return;
-    }
+    if (!key) return showToast('API 키를 먼저 입력해 주세요');
+    if (!navigator.onLine) return showToast('인터넷 연결 후 테스트해 주세요');
     showToast('🔍 API 키 연결 확인 중...');
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
@@ -1116,10 +1193,10 @@
     }
   }
 
-  // ==================== 모달 제어 (스크롤 잠금 & ESC) ====================
+  // ==================== 모달 제어 ====================
   function syncBodyScrollLock() {
-    const hasOpenModal = $$('.modal').some((m) => !m.classList.contains('hidden'));
-    document.body.style.overflow = hasOpenModal ? 'hidden' : '';
+    const hasOpen = $$('.modal').some((m) => !m.classList.contains('hidden'));
+    document.body.style.overflow = hasOpen ? 'hidden' : '';
   }
 
   function openShowModal(item) {
@@ -1135,18 +1212,12 @@
 
   function openModal(id) {
     const el = document.getElementById(id);
-    if (el) {
-      el.classList.remove('hidden');
-      syncBodyScrollLock();
-    }
+    if (el) { el.classList.remove('hidden'); syncBodyScrollLock(); }
   }
 
   function closeModal(id) {
     const el = document.getElementById(id);
-    if (el) {
-      el.classList.add('hidden');
-      syncBodyScrollLock();
-    }
+    if (el) { el.classList.add('hidden'); syncBodyScrollLock(); }
   }
 
   function closeAllModals() {
@@ -1171,26 +1242,18 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
 
     if (tab === 'favorites') renderFavorites();
-    if (tab === 'camera') {
-      updateApiKeyUI();
-      renderCameraHistory();
-    }
-    if (tab === 'quiz') {
-      if (state.quizPool.length === 0 || $('#quizCatSelect').value === 'fav') {
-        buildQuizPool(true);
-      }
+    if (tab === 'camera') { updateApiKeyUI(); renderCameraHistory(); }
+    if (tab === 'study' && (state.quizPool.length === 0 || $('#quizCatSelect').value === 'fav')) {
+      buildQuizPool(true);
     }
   }
 
   // ==================== PWA 설치 & Service Worker ====================
   function initPWA() {
-    // 이미 홈 화면 설치 앱(Standalone)으로 실행 중이면 설치 안내 버튼 숨김
     const isStandalone =
       (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
       window.navigator.standalone === true;
-    if (isStandalone) {
-      $('#installBtn').classList.add('hidden');
-    }
+    if (isStandalone) $('#installBtn').classList.add('hidden');
 
     if ('serviceWorker' in navigator) {
       let swReloading = false;
@@ -1200,9 +1263,7 @@
         window.location.reload();
       });
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').then((reg) => {
-          reg.update().catch(() => {});
-        }).catch(() => {});
+        navigator.serviceWorker.register('./sw.js').then((reg) => reg.update().catch(() => {})).catch(() => {});
       });
     }
 
@@ -1211,20 +1272,15 @@
       state.deferredInstallPrompt = e;
       $('#nativeInstallBtn').classList.remove('hidden');
     });
-
     window.addEventListener('appinstalled', () => {
       $('#installBtn').classList.add('hidden');
       $('#nativeInstallBtn').classList.add('hidden');
     });
-
     $('#nativeInstallBtn').addEventListener('click', async () => {
       if (!state.deferredInstallPrompt) return;
       state.deferredInstallPrompt.prompt();
       const { outcome } = await state.deferredInstallPrompt.userChoice;
-      if (outcome === 'accepted') {
-        showToast('🎉 홈 화면에 설치되었습니다!');
-        closeModal('installModal');
-      }
+      if (outcome === 'accepted') { showToast('🎉 홈 화면에 설치되었습니다!'); closeModal('installModal'); }
       state.deferredInstallPrompt = null;
       $('#nativeInstallBtn').classList.add('hidden');
     });
@@ -1232,31 +1288,147 @@
 
   // ==================== 이벤트 바인딩 ====================
   function initEvents() {
-    // 하단 탭
-    $$('.nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
-
-    // 헤더 버튼
+    $$('.nav-item').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
     $('#favHeaderBtn').addEventListener('click', () => switchTab('favorites'));
-    $('#themeBtn').addEventListener('click', () => {
-      const cur = document.documentElement.getAttribute('data-theme');
-      applyTheme(cur === 'dark' ? 'light' : 'dark');
-    });
+    $('#themeBtn').addEventListener('click', () => applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'));
     $('#installBtn').addEventListener('click', () => openModal('installModal'));
 
-    // AI 사진 번역 이벤트
-    $('#toggleApiKeyBtn').addEventListener('click', () => $('#apiKeyPanel').classList.toggle('hidden'));
-    $('#toggleKeyVisBtn').addEventListener('click', () => {
-      const inp = $('#geminiKeyInput');
-      inp.type = inp.type === 'password' ? 'text' : 'password';
+    document.addEventListener('click', (e) => {
+      const closeTarget = e.target.closest('[data-close]');
+      if (closeTarget) closeModal(closeTarget.dataset.close);
     });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllModals(); });
+
+    $('#showSpeakBtn').addEventListener('click', () => state.modalItem && speakJP(getSpeakText(state.modalItem), 1.0));
+    $('#showSlowBtn').addEventListener('click', () => state.modalItem && speakJP(getSpeakText(state.modalItem), 0.68));
+    $('#showFlipBtn').addEventListener('click', () => $('#showCardRotatable').classList.toggle('rotated'));
+
+    // 1. 회화 검색 & 필터
+    const pSearch = $('#phraseSearch');
+    const pClear = $('#phraseSearchClear');
+    pSearch.addEventListener('input', () => { state.phraseQuery = pSearch.value; pClear.classList.toggle('hidden', !pSearch.value); renderPhrases(); });
+    pClear.addEventListener('click', () => { pSearch.value = ''; state.phraseQuery = ''; pClear.classList.add('hidden'); renderPhrases(); pSearch.focus(); });
+    $('#mustOnlyBtn').addEventListener('click', () => {
+      state.mustOnly = !state.mustOnly;
+      $('#mustOnlyBtn').classList.toggle('active', state.mustOnly);
+      $('#mustOnlyBtn').setAttribute('aria-pressed', String(state.mustOnly));
+      renderPhrases();
+    });
+    $('#categoryGrid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-cat]');
+      if (!card) return;
+      state.cat = state.cat === card.dataset.cat ? 'all' : card.dataset.cat;
+      renderCategoryGrid();
+      renderPhrases();
+    });
+
+    // 2. 단어장 / 메뉴사전 통합 탭
+    $$('#view-vocab .top-sub-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.vocabSubTab = btn.dataset.vtab;
+        $$('#view-vocab .top-sub-seg .seg-btn').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        renderVocabCatBar();
+        renderVocabView();
+      });
+    });
+    const vSearch = $('#vocabSearch');
+    const vClear = $('#vocabSearchClear');
+    vSearch.addEventListener('input', () => { state.vocabQuery = vSearch.value; vClear.classList.toggle('hidden', !vSearch.value); renderVocabView(); });
+    vClear.addEventListener('click', () => { vSearch.value = ''; state.vocabQuery = ''; vClear.classList.add('hidden'); renderVocabView(); vSearch.focus(); });
+    $('#vocabCatBar').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-vcat]');
+      if (!chip) return;
+      if (state.vocabSubTab === 'vocab') state.vocabCat = chip.dataset.vcat;
+      else state.menuCat = chip.dataset.vcat;
+      renderVocabCatBar();
+      renderVocabView();
+    });
+
+    bindCardEvents($('#phraseList'));
+    bindCardEvents($('#vocabList'));
+    bindCardEvents($('#favList'));
+
+    // 3. 문법·교재 탭
+    $$('#view-grammar .top-sub-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.grammarSubTab = btn.dataset.gtab;
+        $$('#view-grammar .top-sub-seg .seg-btn').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        $('#grammarLessonsPanel').classList.toggle('hidden', state.grammarSubTab !== 'lessons');
+        $('#grammarKanaPanel').classList.toggle('hidden', state.grammarSubTab !== 'kana');
+        $('#grammarVerbPanel').classList.toggle('hidden', state.grammarSubTab !== 'verbs');
+      });
+    });
+
+    const gSearch = $('#grammarSearch');
+    const gClear = $('#grammarSearchClear');
+    gSearch.addEventListener('input', () => { state.grammarQuery = gSearch.value; gClear.classList.toggle('hidden', !gSearch.value); renderGrammarList(); });
+    gClear.addEventListener('click', () => { gSearch.value = ''; state.grammarQuery = ''; gClear.classList.add('hidden'); renderGrammarList(); gSearch.focus(); });
+
+    $('#grammarUnitBar').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-gunit]');
+      if (!chip) return;
+      state.grammarUnit = chip.dataset.gunit;
+      renderGrammarUnitBar();
+      renderGrammarList();
+    });
+
+    $('#grammarList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-gaction]');
+      if (!btn) return;
+      const action = btn.dataset.gaction;
+      const gid = btn.dataset.gid;
+      const lesson = GRAMMAR.find((g) => g.id === gid);
+      if (!lesson) return;
+
+      if (action === 'toggle') {
+        state.grammarOpenId = state.grammarOpenId === gid ? null : gid;
+        renderGrammarList();
+      } else if (action === 'speak-ex') {
+        const ex = lesson.examples[Number(btn.dataset.eidx)];
+        if (ex) speakJP(ex.jp, 0.95);
+      } else if (action === 'done') {
+        if (state.grammarDone.has(gid)) {
+          state.grammarDone.delete(gid);
+          showToast('완료 체크를 해제했어요');
+        } else {
+          state.grammarDone.add(gid);
+          showToast(`🎓 ${lesson.num}강 공부 완료!`);
+        }
+        safeSetStorage(STORAGE_KEYS.GRAMMAR_DONE, JSON.stringify([...state.grammarDone]));
+        renderGrammarList();
+      }
+    });
+
+    $$('#grammarKanaPanel [data-ktype]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.kanaType = btn.dataset.ktype;
+        $$('#grammarKanaPanel [data-ktype]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderKanaTable();
+      });
+    });
+    $('#kanaTableWrap').addEventListener('click', (e) => {
+      const cell = e.target.closest('[data-kana-say]');
+      if (cell) speakJP(cell.dataset.kanaSay, 0.85, true);
+    });
+    $('#verbTableBody').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-vsay]');
+      if (btn) speakJP(btn.dataset.vsay, 0.9);
+    });
+
+    // 4. AI 사진 번역 이벤트
+    $('#toggleApiKeyBtn').addEventListener('click', () => $('#apiKeyPanel').classList.toggle('hidden'));
+    $('#toggleKeyVisBtn').addEventListener('click', () => { const inp = $('#geminiKeyInput'); inp.type = inp.type === 'password' ? 'text' : 'password'; });
     $('#saveApiKeyBtn').addEventListener('click', () => {
       const key = ($('#geminiKeyInput').value || '').trim();
-      if (!key) {
-        showToast('API 키를 입력해 주세요');
-        return;
-      }
+      if (!key) return showToast('API 키를 입력해 주세요');
       state.geminiKey = key;
       safeSetStorage(STORAGE_KEYS.GEMINI_KEY, key);
       updateApiKeyUI();
@@ -1271,7 +1443,6 @@
       updateApiKeyUI();
       showToast('API 키를 삭제했어요');
     });
-
     $$('.camera-mode-seg .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.camMode = btn.dataset.cmode;
@@ -1282,19 +1453,10 @@
         });
       });
     });
-
     $('#openCameraBtn').addEventListener('click', () => $('#cameraCaptureInput').click());
     $('#openGalleryBtn').addEventListener('click', () => $('#cameraGalleryInput').click());
-    $('#cameraCaptureInput').addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      e.target.value = '';
-      handlePhotoSelected(file);
-    });
-    $('#cameraGalleryInput').addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      e.target.value = '';
-      handlePhotoSelected(file);
-    });
+    $('#cameraCaptureInput').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; handlePhotoSelected(f); });
+    $('#cameraGalleryInput').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; handlePhotoSelected(f); });
     $('#retranslateBtn').addEventListener('click', runPhotoTranslation);
     $('#clearPhotoBtn').addEventListener('click', () => {
       state.lastPhoto = null;
@@ -1302,7 +1464,6 @@
       $('#photoPreviewWrap').classList.add('hidden');
       $('#cameraErrorBox').classList.add('hidden');
     });
-
     $('#cameraResultList').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-cam-action]');
       if (!btn || !state.lastCamResult) return;
@@ -1310,7 +1471,6 @@
       const item = state.lastCamResult.items[idx];
       if (!item) return;
       const action = btn.dataset.camAction;
-
       if (action === 'detail') {
         const panel = $(`#camDetail-${idx}`);
         if (panel) {
@@ -1318,11 +1478,9 @@
           btn.setAttribute('aria-expanded', String(isOpen));
           btn.textContent = isOpen ? '접기 ▴' : '설명 ▾';
         }
-      } else if (action === 'speak') {
-        speakJP(item.jp || item.kana, 1.0);
-      } else if (action === 'slow') {
-        speakJP(item.jp || item.kana, 0.68);
-      } else if (action === 'show') {
+      } else if (action === 'speak') speakJP(item.jp || item.kana, 1.0);
+      else if (action === 'slow') speakJP(item.jp || item.kana, 0.68);
+      else if (action === 'show') {
         if (state.lastCamResult.mode === 'menu') {
           openShowModal({
             jp: `${item.jp} を1つください。`,
@@ -1331,24 +1489,15 @@
             koRead: item.koRead ? `${item.koRead} 히토츠 구다사이` : ''
           });
         } else {
-          openShowModal({
-            jp: item.jp,
-            kana: item.kana || '',
-            ko: item.ko || '',
-            koRead: item.koRead || ''
-          });
+          openShowModal({ jp: item.jp, kana: item.kana || '', ko: item.ko || '', koRead: item.koRead || '' });
         }
       }
     });
-
     $('#cameraHistoryList').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-hidx]');
       if (!btn) return;
       const entry = state.camHistory[Number(btn.dataset.hidx)];
-      if (entry) {
-        renderCameraResult(entry);
-        showToast('최근 번역 결과를 불러왔어요');
-      }
+      if (entry) { renderCameraResult(entry); showToast('최근 번역 결과를 불러왔어요'); }
     });
     $('#clearHistoryBtn').addEventListener('click', () => {
       state.camHistory = [];
@@ -1357,171 +1506,54 @@
       showToast('최근 번역 기록을 비웠어요');
     });
 
-    // 모달 닫기 (클릭 + ESC)
-    document.addEventListener('click', (e) => {
-      const closeTarget = e.target.closest('[data-close]');
-      if (closeTarget) closeModal(closeTarget.dataset.close);
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeAllModals();
-    });
-
-    // 보여주기 모달 버튼
-    $('#showSpeakBtn').addEventListener('click', () => state.modalItem && speakJP(getSpeakText(state.modalItem), 1.0));
-    $('#showSlowBtn').addEventListener('click', () => state.modalItem && speakJP(getSpeakText(state.modalItem), 0.68));
-    $('#showFlipBtn').addEventListener('click', () => $('#showCardRotatable').classList.toggle('rotated'));
-
-    // 상황회화 검색 & 필터
-    const pSearch = $('#phraseSearch');
-    const pClear = $('#phraseSearchClear');
-    pSearch.addEventListener('input', () => {
-      state.phraseQuery = pSearch.value;
-      pClear.classList.toggle('hidden', !pSearch.value);
-      renderPhrases();
-    });
-    pClear.addEventListener('click', () => {
-      pSearch.value = '';
-      state.phraseQuery = '';
-      pClear.classList.add('hidden');
-      renderPhrases();
-      pSearch.focus();
-    });
-
-    $$('#view-phrases .seg-btn').forEach((btn) => {
+    // 5. 퀴즈·도구 통합 탭
+    $$('#view-study .top-sub-seg .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.type = btn.dataset.type;
-        $$('#view-phrases .seg-btn').forEach((b) => {
+        state.studySubTab = btn.dataset.stab;
+        $$('#view-study .top-sub-seg .seg-btn').forEach((b) => {
           const active = b === btn;
           b.classList.toggle('active', active);
-          b.setAttribute('aria-pressed', String(active));
+          b.setAttribute('aria-selected', String(active));
         });
-        renderPhrases();
+        $('#studyQuizPanel').classList.toggle('hidden', state.studySubTab !== 'quiz');
+        $('#studyToolsPanel').classList.toggle('hidden', state.studySubTab !== 'tools');
       });
     });
 
-    $('#mustOnlyBtn').addEventListener('click', () => {
-      state.mustOnly = !state.mustOnly;
-      $('#mustOnlyBtn').classList.toggle('active', state.mustOnly);
-      $('#mustOnlyBtn').setAttribute('aria-pressed', String(state.mustOnly));
-      renderPhrases();
-    });
-
-    $('#categoryGrid').addEventListener('click', (e) => {
-      const card = e.target.closest('[data-cat]');
-      if (!card) return;
-      const clicked = card.dataset.cat;
-      state.cat = state.cat === clicked ? 'all' : clicked;
-      renderCategoryGrid();
-      renderPhrases();
-    });
-
-    // 메뉴 검색 & 카테고리
-    const mSearch = $('#menuSearch');
-    const mClear = $('#menuSearchClear');
-    mSearch.addEventListener('input', () => {
-      state.menuQuery = mSearch.value;
-      mClear.classList.toggle('hidden', !mSearch.value);
-      renderMenu();
-    });
-    mClear.addEventListener('click', () => {
-      mSearch.value = '';
-      state.menuQuery = '';
-      mClear.classList.add('hidden');
-      renderMenu();
-      mSearch.focus();
-    });
-    $('#menuCatBar').addEventListener('click', (e) => {
-      const chip = e.target.closest('[data-mcat]');
-      if (!chip) return;
-      state.menuCat = chip.dataset.mcat;
-      renderMenuCatBar();
-      renderMenu();
-    });
-
-    // 카드 버튼 이벤트 (회화/메뉴/즐겨찾기)
-    bindCardEvents($('#phraseList'));
-    bindCardEvents($('#menuList'));
-    bindCardEvents($('#favList'));
-
-    // 퀴즈 이벤트
     $('#modeFlashBtn').addEventListener('click', () => {
       state.quizMode = 'flash';
-      $('#modeFlashBtn').classList.add('active');
-      $('#modeFlashBtn').setAttribute('aria-selected', 'true');
-      $('#modeChoiceBtn').classList.remove('active');
-      $('#modeChoiceBtn').setAttribute('aria-selected', 'false');
-      $('#flashPanel').classList.remove('hidden');
-      $('#choicePanel').classList.add('hidden');
+      $('#modeFlashBtn').classList.add('active'); $('#modeFlashBtn').setAttribute('aria-selected', 'true');
+      $('#modeChoiceBtn').classList.remove('active'); $('#modeChoiceBtn').setAttribute('aria-selected', 'false');
+      $('#flashPanel').classList.remove('hidden'); $('#choicePanel').classList.add('hidden');
     });
     $('#modeChoiceBtn').addEventListener('click', () => {
       state.quizMode = 'choice';
-      $('#modeChoiceBtn').classList.add('active');
-      $('#modeChoiceBtn').setAttribute('aria-selected', 'true');
-      $('#modeFlashBtn').classList.remove('active');
-      $('#modeFlashBtn').setAttribute('aria-selected', 'false');
-      $('#choicePanel').classList.remove('hidden');
-      $('#flashPanel').classList.add('hidden');
+      $('#modeChoiceBtn').classList.add('active'); $('#modeChoiceBtn').setAttribute('aria-selected', 'true');
+      $('#modeFlashBtn').classList.remove('active'); $('#modeFlashBtn').setAttribute('aria-selected', 'false');
+      $('#choicePanel').classList.remove('hidden'); $('#flashPanel').classList.add('hidden');
       if (state.choiceQuestions.length === 0) initChoiceQuiz();
     });
     $('#quizCatSelect').addEventListener('change', () => buildQuizPool(false));
-    $('#quizShuffleBtn').addEventListener('click', () => {
-      buildQuizPool(false);
-      showToast('🔀 카드를 새로 섞었어요');
-    });
+    $('#quizShuffleBtn').addEventListener('click', () => { buildQuizPool(false); showToast('🔀 카드를 새로 섞었어요'); });
 
-    $('#flashCard').addEventListener('click', (e) => {
-      if (e.target.closest('button')) return;
-      $('#flashCard').classList.toggle('flipped');
-    });
-    $('#flashCard').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        $('#flashCard').classList.toggle('flipped');
-      }
-    });
-    $('#flashSpeakBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      const item = state.quizPool[state.flashIdx % state.quizPool.length];
-      if (item) speakJP(getSpeakText(item), 1.0);
-    });
-    $('#flashSlowBtn').addEventListener('click', (e) => {
-      e.stopPropagation();
-      const item = state.quizPool[state.flashIdx % state.quizPool.length];
-      if (item) speakJP(getSpeakText(item), 0.68);
-    });
-    $('#flashKnownBtn').addEventListener('click', () => {
-      const item = state.quizPool[state.flashIdx % state.quizPool.length];
-      if (item) state.knownIds.add(item.id);
-      state.flashIdx += 1;
-      renderFlashCard(true);
-    });
-    $('#flashUnknownBtn').addEventListener('click', () => {
-      const item = state.quizPool[state.flashIdx % state.quizPool.length];
-      if (item) state.knownIds.delete(item.id);
-      state.flashIdx += 1;
-      renderFlashCard(true);
-    });
+    $('#flashCard').addEventListener('click', (e) => { if (!e.target.closest('button')) $('#flashCard').classList.toggle('flipped'); });
+    $('#flashCard').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#flashCard').classList.toggle('flipped'); } });
+    $('#flashSpeakBtn').addEventListener('click', (e) => { e.stopPropagation(); const item = state.quizPool[state.flashIdx % state.quizPool.length]; if (item) speakJP(getSpeakText(item), 1.0); });
+    $('#flashSlowBtn').addEventListener('click', (e) => { e.stopPropagation(); const item = state.quizPool[state.flashIdx % state.quizPool.length]; if (item) speakJP(getSpeakText(item), 0.68); });
+    $('#flashKnownBtn').addEventListener('click', () => { const item = state.quizPool[state.flashIdx % state.quizPool.length]; if (item) state.knownIds.add(item.id); state.flashIdx += 1; renderFlashCard(true); });
+    $('#flashUnknownBtn').addEventListener('click', () => { const item = state.quizPool[state.flashIdx % state.quizPool.length]; if (item) state.knownIds.delete(item.id); state.flashIdx += 1; renderFlashCard(true); });
 
-    $('#choiceOptions').addEventListener('click', (e) => {
-      const btn = e.target.closest('.choice-opt');
-      if (!btn) return;
-      handleChoiceAnswer(Number(btn.dataset.optIdx));
-    });
+    $('#choiceOptions').addEventListener('click', (e) => { const btn = e.target.closest('.choice-opt'); if (btn) handleChoiceAnswer(Number(btn.dataset.optIdx)); });
     $('#choiceNextBtn').addEventListener('click', () => {
-      if (state.choiceIdx + 1 < state.choiceQuestions.length) {
-        state.choiceIdx += 1;
-        renderChoiceQuestion();
-      } else {
-        showChoiceResult();
-      }
+      if (state.choiceIdx + 1 < state.choiceQuestions.length) { state.choiceIdx += 1; renderChoiceQuestion(); }
+      else showChoiceResult();
     });
     $('#choiceRestartBtn').addEventListener('click', initChoiceQuiz);
 
-    // 환율 계산기 & 숫자 읽기 이벤트
+    // 환율 계산기
     $('#rateDisplay').textContent = state.ratePer100;
     $('#rateInput').value = state.ratePer100;
     $('#krwInput').placeholder = String(state.ratePer100 * 10);
-
     $('#editRateBtn').addEventListener('click', () => $('#rateEditor').classList.toggle('hidden'));
     $('#saveRateBtn').addEventListener('click', () => {
       const v = Number($('#rateInput').value);
@@ -1537,33 +1569,16 @@
         showToast('환율은 500 ~ 2,000원 사이로 입력해 주세요');
       }
     });
-
     $('#jpyInput').addEventListener('input', updateCalcFromJpy);
     $('#krwInput').addEventListener('input', updateCalcFromKrw);
     $('#splitCount').addEventListener('change', updateCalcFromJpy);
-    $$('.quick-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        $('#jpyInput').value = chip.dataset.jpy;
-        updateCalcFromJpy();
-      });
-    });
-
-    $('#speakNumBtn').addEventListener('click', () => {
-      const jpy = getSanitizedJpy();
-      const jpNum = numberToJapanese(jpy);
-      speakJP(jpNum.kana, 0.92);
-    });
+    $$('.quick-chip').forEach((chip) => chip.addEventListener('click', () => { $('#jpyInput').value = chip.dataset.jpy; updateCalcFromJpy(); }));
+    $('#speakNumBtn').addEventListener('click', () => speakJP(numberToJapanese(getSanitizedJpy()).kana, 0.92));
     $('#showNumBtn').addEventListener('click', () => {
       const jpy = getSanitizedJpy();
       const jpNum = numberToJapanese(jpy);
       const krw = Math.round((jpy * state.ratePer100) / 100);
-      openShowModal({
-        jp: jpNum.jp,
-        kana: jpNum.kana,
-        speakText: jpNum.kana,
-        ko: `약 ${krw.toLocaleString()}원`,
-        koRead: jpNum.ko
-      });
+      openShowModal({ jp: jpNum.jp, kana: jpNum.kana, speakText: jpNum.kana, ko: `약 ${krw.toLocaleString()}원`, koRead: jpNum.ko });
     });
 
     window.addEventListener('online', updateOnlineStatus);
@@ -1578,8 +1593,12 @@
   renderCameraHistory();
   renderCategoryGrid();
   renderPhrases();
-  renderMenuCatBar();
-  renderMenu();
+  renderVocabCatBar();
+  renderVocabView();
+  renderGrammarUnitBar();
+  renderGrammarList();
+  renderKanaTable();
+  renderVerbTable();
   renderCounters();
   updateCalcFromJpy();
   initEvents();
