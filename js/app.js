@@ -944,12 +944,26 @@
     const listEl = $('#cameraResultList');
     const items = Array.isArray(result.items) ? result.items : [];
 
-    $('#cameraResultTitle').textContent = result.mode === 'menu' ? '🍜 메뉴판 번역 결과' : '🪧 간판·안내문 번역 결과';
+    $('#cameraResultTitle').textContent = result.mode === 'menu' ? '🍜 메뉴판 번역' : '🪧 간판·안내문 번역';
     $('#cameraResultCount').textContent = `${items.length}개`;
 
     if (result.summary) {
-      summaryBox.innerHTML = `<span>✨ <strong>AI 요약:</strong> ${escapeHtml(result.summary)}</span>`;
+      summaryBox.innerHTML = `
+        <button class="summary-toggle-btn" id="toggleSummaryBtn" type="button" aria-expanded="false">
+          <span>✨ 전체 요약 보기</span><span class="summary-arrow">▾</span>
+        </button>
+        <div id="summaryDetailText" class="summary-detail hidden">${escapeHtml(result.summary)}</div>
+      `;
       summaryBox.classList.remove('hidden');
+      const tBtn = $('#toggleSummaryBtn');
+      const dTxt = $('#summaryDetailText');
+      if (tBtn && dTxt) {
+        tBtn.addEventListener('click', () => {
+          const isOpen = !dTxt.classList.toggle('hidden');
+          tBtn.setAttribute('aria-expanded', String(isOpen));
+          tBtn.querySelector('.summary-arrow').textContent = isOpen ? '▴' : '▾';
+        });
+      }
     } else {
       summaryBox.classList.add('hidden');
     }
@@ -971,28 +985,36 @@
         let priceHtml = '';
         if (result.mode === 'menu' && Number.isFinite(yen) && yen > 0) {
           const krw = Math.round((yen * state.ratePer100) / 100);
-          priceHtml = `<span class="price-badge">¥${yen.toLocaleString()} (약 ${krw.toLocaleString()}원)</span>`;
+          priceHtml = `<span class="cam-price">¥${yen.toLocaleString()} <small>(${krw.toLocaleString()}원)</small></span>`;
         }
         const allergyHtml = item.allergy ? `<span class="badge must">⚠️ ${escapeHtml(item.allergy)}</span>` : '';
-        const actionLabel = result.mode === 'menu' ? '📱 주문하기' : '📱 보여주기';
+        const actionLabel = result.mode === 'menu' ? '📱 주문' : '📱 확대';
         return `
-          <article class="phrase-card" data-cam-idx="${idx}">
-            <div class="card-top">
-              <div class="card-badges">
-                <span class="badge accent">${result.mode === 'menu' ? `메뉴 ${idx + 1}` : `안내 ${idx + 1}`}</span>
-                ${allergyHtml}
+          <article class="cam-item-card" data-cam-idx="${idx}">
+            <div class="cam-item-main">
+              <div class="cam-item-text">
+                <p class="cam-ko">${escapeHtml(item.ko || '')}</p>
+                ${priceHtml}
               </div>
-              ${priceHtml}
+              <div class="cam-mini-actions">
+                <button class="mini-pill" data-cam-action="detail" data-cam-idx="${idx}" type="button" aria-expanded="false">설명 ▾</button>
+                <button class="mini-pill icon-only" data-cam-action="speak" data-cam-idx="${idx}" type="button" aria-label="발음 듣기">🔊</button>
+                <button class="mini-pill accent" data-cam-action="show" data-cam-idx="${idx}" type="button">${actionLabel}</button>
+              </div>
             </div>
-            <p class="card-ko">${escapeHtml(item.ko || '')}</p>
-            ${item.koRead ? `<div class="card-read-box">${escapeHtml(item.koRead)}</div>` : ''}
-            <p class="card-jp">${escapeHtml(item.jp || '')}</p>
-            ${item.kana ? `<p class="card-kana">${escapeHtml(item.kana)}</p>` : ''}
-            ${item.desc ? `<p class="card-tip">💡 ${escapeHtml(item.desc)}</p>` : ''}
-            <div class="card-actions">
-              <button class="pill-btn primary" data-cam-action="speak" data-cam-idx="${idx}" type="button">🔊 듣기</button>
-              <button class="pill-btn" data-cam-action="slow" data-cam-idx="${idx}" type="button">🐢 천천히</button>
-              <button class="pill-btn show-btn" data-cam-action="show" data-cam-idx="${idx}" type="button">${actionLabel}</button>
+            <div class="cam-item-detail hidden" id="camDetail-${idx}">
+              ${item.desc ? `<p class="cam-desc">💡 ${escapeHtml(item.desc)}</p>` : ''}
+              ${allergyHtml ? `<div class="cam-allergy-row">${allergyHtml}</div>` : ''}
+              <div class="cam-origin-box">
+                ${item.koRead ? `<div class="cam-read">${escapeHtml(item.koRead)}</div>` : ''}
+                <div class="cam-jp">${escapeHtml(item.jp || '')}</div>
+                ${item.kana ? `<div class="cam-kana">${escapeHtml(item.kana)}</div>` : ''}
+              </div>
+              <div class="cam-detail-btns">
+                <button class="pill-btn primary" data-cam-action="speak" data-cam-idx="${idx}" type="button">🔊 듣기</button>
+                <button class="pill-btn" data-cam-action="slow" data-cam-idx="${idx}" type="button">🐢 천천히</button>
+                <button class="pill-btn show-btn" data-cam-action="show" data-cam-idx="${idx}" type="button">${result.mode === 'menu' ? '📱 주문하기' : '📱 보여주기'}</button>
+              </div>
             </div>
           </article>
         `;
@@ -1171,8 +1193,16 @@
     }
 
     if ('serviceWorker' in navigator) {
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swReloading) return;
+        swReloading = true;
+        window.location.reload();
+      });
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js').then((reg) => {
+          reg.update().catch(() => {});
+        }).catch(() => {});
       });
     }
 
@@ -1281,7 +1311,14 @@
       if (!item) return;
       const action = btn.dataset.camAction;
 
-      if (action === 'speak') {
+      if (action === 'detail') {
+        const panel = $(`#camDetail-${idx}`);
+        if (panel) {
+          const isOpen = !panel.classList.toggle('hidden');
+          btn.setAttribute('aria-expanded', String(isOpen));
+          btn.textContent = isOpen ? '접기 ▴' : '설명 ▾';
+        }
+      } else if (action === 'speak') {
         speakJP(item.jp || item.kana, 1.0);
       } else if (action === 'slow') {
         speakJP(item.jp || item.kana, 0.68);

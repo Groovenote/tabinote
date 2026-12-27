@@ -1426,6 +1426,158 @@ button, input, select {
   color: var(--text-sub);
 }
 
+/* ==================== 컴팩트 사진 번역 결과 카드 ==================== */
+.summary-toggle-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  cursor: pointer;
+}
+
+.summary-detail {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(30, 58, 95, 0.2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cam-item-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 13px;
+  box-shadow: var(--shadow);
+}
+
+.cam-item-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cam-item-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.cam-ko {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.cam-price {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.cam-price small {
+  color: var(--text-sub);
+  font-weight: 600;
+}
+
+.cam-mini-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mini-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-sub);
+  border-radius: 9px;
+  height: 36px;
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-pill.icon-only {
+  width: 36px;
+  padding: 0;
+  font-size: 14px;
+}
+
+.mini-pill.accent {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.mini-pill:active {
+  transform: scale(0.95);
+}
+
+.cam-item-detail {
+  margin-top: 11px;
+  padding-top: 11px;
+  border-top: 1px dashed var(--border);
+}
+
+.cam-desc {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--text-sub);
+  line-height: 1.5;
+}
+
+.cam-allergy-row {
+  margin-bottom: 8px;
+}
+
+.cam-origin-box {
+  background: var(--surface-soft);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+}
+
+.cam-read {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--read-text);
+  margin-bottom: 2px;
+}
+
+.cam-jp {
+  font-size: 15px;
+  font-weight: 700;
+  font-family: "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+.cam-kana {
+  font-size: 12px;
+  color: var(--text-sub);
+}
+
+.cam-detail-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr;
+  gap: 7px;
+}
+
 /* ==================== 모달 (직원 보여주기 / 설치안내) ==================== */
 .modal {
   position: fixed;
