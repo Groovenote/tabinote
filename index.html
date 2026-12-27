@@ -28,6 +28,9 @@
       </div>
       <div class="header-actions">
         <span id="offlineBadge" class="offline-badge hidden">오프라인</span>
+        <button id="favHeaderBtn" class="icon-btn fav-header-btn" type="button" title="내 즐겨찾기" aria-label="내 즐겨찾기">
+          <span>⭐</span><span id="favBadgeCount" class="mini-badge hidden">0</span>
+        </button>
         <button id="installBtn" class="icon-btn" type="button" title="홈 화면에 앱 설치" aria-label="홈 화면에 앱 설치">📲</button>
         <button id="themeBtn" class="icon-btn" type="button" title="다크모드 전환" aria-label="다크모드 전환">🌙</button>
       </div>
@@ -87,6 +90,100 @@
         </div>
 
         <div id="menuList" class="card-list"></div>
+      </section>
+
+      <!-- ==================== 2-B. AI 사진 번역 탭 ==================== -->
+      <section id="view-camera" class="view" aria-label="AI 사진 번역">
+        <div class="tool-card camera-hero">
+          <div class="tool-header">
+            <h2>📷 일본어 사진 번역 (AI)</h2>
+            <button id="toggleApiKeyBtn" class="text-btn" type="button">🔑 API 키</button>
+          </div>
+          <p class="tool-desc">이자카야 손글씨·세로쓰기 메뉴판이나 안내판을 찍으면 한국어 뜻·발음·음식 설명까지 바로 정리해 드려요.</p>
+
+          <!-- API 키 설정 패널 -->
+          <div id="apiKeyPanel" class="api-panel hidden">
+            <div class="api-panel-head">
+              <strong>🔑 Google Gemini 무료 API 키 설정</strong>
+              <span id="apiKeyStatus" class="badge">미등록</span>
+            </div>
+            <p class="api-help">
+              키는 <strong>내 휴대폰 브라우저에만 저장</strong>되며 외부 서버로 전송되지 않습니다.<br />
+              1) <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> 접속 → 로그인<br />
+              2) <strong>[Create API key]</strong> 클릭 후 키 복사<br />
+              3) 아래 입력칸에 붙여넣고 저장
+            </p>
+            <div class="api-input-row">
+              <input id="geminiKeyInput" type="password" placeholder="AIza... 로 시작하는 API 키 입력" autocomplete="off" spellcheck="false" />
+              <button id="toggleKeyVisBtn" class="icon-btn sm" type="button" aria-label="키 보기 전환">👁️</button>
+            </div>
+            <div class="api-btn-row">
+              <button id="saveApiKeyBtn" class="small-action-btn primary" type="button">저장</button>
+              <button id="testApiKeyBtn" class="small-action-btn" type="button">연결 테스트</button>
+              <button id="deleteApiKeyBtn" class="small-action-btn danger" type="button">삭제</button>
+            </div>
+          </div>
+
+          <!-- 모드 선택 -->
+          <div class="segmented full camera-mode-seg" role="tablist" aria-label="사진 번역 모드">
+            <button id="camModeMenuBtn" class="seg-btn active" role="tab" aria-selected="true" data-cmode="menu" type="button">🍜 메뉴판 모드</button>
+            <button id="camModeSignBtn" class="seg-btn" role="tab" aria-selected="false" data-cmode="sign" type="button">🪧 간판·안내문</button>
+          </div>
+
+          <!-- 숨겨진 파일 입력 (카메라 직촬영 / 앨범 선택) -->
+          <input id="cameraCaptureInput" type="file" accept="image/*" capture="environment" class="hidden" />
+          <input id="cameraGalleryInput" type="file" accept="image/*" class="hidden" />
+
+          <div class="camera-btn-grid">
+            <button id="openCameraBtn" class="cam-pick-btn primary" type="button">
+              <span class="cam-big-icon">📸</span>
+              <strong>카메라로 찍기</strong>
+              <span>메뉴판·간판 바로 촬영</span>
+            </button>
+            <button id="openGalleryBtn" class="cam-pick-btn" type="button">
+              <span class="cam-big-icon">🖼️</span>
+              <strong>앨범에서 선택</strong>
+              <span>찍어둔 사진 불러오기</span>
+            </button>
+          </div>
+
+          <!-- 사진 미리보기 & 다시 번역 -->
+          <div id="photoPreviewWrap" class="photo-preview-wrap hidden">
+            <img id="photoPreviewImg" alt="번역할 일본어 사진 미리보기" />
+            <div class="preview-actions">
+              <button id="retranslateBtn" class="pill-btn primary" type="button">🔄 이 사진 다시 번역</button>
+              <button id="clearPhotoBtn" class="pill-btn" type="button">✕ 지우기</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 로딩 상태 -->
+        <div id="cameraLoading" class="camera-loading hidden" role="status" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <p id="cameraLoadingText">AI가 일본어 사진을 읽고 번역하는 중...</p>
+        </div>
+
+        <!-- 오류 알림 박스 -->
+        <div id="cameraErrorBox" class="camera-error hidden" role="alert"></div>
+
+        <!-- 번역 결과 영역 -->
+        <div id="cameraResultWrap" class="hidden">
+          <div class="list-header">
+            <h2 id="cameraResultTitle">번역 결과</h2>
+            <span id="cameraResultCount" class="count-pill">0개</span>
+          </div>
+          <div id="cameraSummaryBox" class="menu-banner hidden"></div>
+          <div id="cameraResultList" class="card-list"></div>
+        </div>
+
+        <!-- 최근 번역 기록 -->
+        <div id="cameraHistoryWrap" class="tool-card hidden">
+          <div class="tool-header">
+            <h2>🕒 최근 사진 번역 기록</h2>
+            <button id="clearHistoryBtn" class="text-btn" type="button">기록 비우기</button>
+          </div>
+          <div id="cameraHistoryList" class="history-list"></div>
+        </div>
       </section>
 
       <!-- ==================== 3. 플래시카드 & 퀴즈 탭 ==================== -->
@@ -303,17 +400,17 @@
         <span class="nav-icon">🍢</span>
         <span class="nav-label">메뉴사전</span>
       </button>
-      <button class="nav-item" data-tab="quiz" type="button">
-        <span class="nav-icon">🎴</span>
-        <span class="nav-label">퀴즈</span>
+      <button class="nav-item nav-camera" data-tab="camera" type="button">
+        <span class="nav-icon">📷</span>
+        <span class="nav-label">사진번역</span>
       </button>
       <button class="nav-item" data-tab="tools" type="button">
         <span class="nav-icon">💴</span>
         <span class="nav-label">환율·숫자</span>
       </button>
-      <button class="nav-item" data-tab="favorites" type="button">
-        <span class="nav-icon">⭐</span>
-        <span class="nav-label">즐겨찾기</span>
+      <button class="nav-item" data-tab="quiz" type="button">
+        <span class="nav-icon">🎴</span>
+        <span class="nav-label">퀴즈</span>
       </button>
     </nav>
   </div>

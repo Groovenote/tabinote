@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tabinote-cache-v2';
+const CACHE_NAME = 'tabinote-cache-v3';
 const ASSETS = [
   './',
   './index.html',

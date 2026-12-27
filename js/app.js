@@ -9,7 +9,9 @@
   const STORAGE_KEYS = {
     FAV: 'tabinote_favs_v1',
     THEME: 'tabinote_theme_v1',
-    RATE: 'tabinote_rate_v1'
+    RATE: 'tabinote_rate_v1',
+    GEMINI_KEY: 'tabinote_gemini_key_v1',
+    CAM_HISTORY: 'tabinote_cam_history_v1'
   };
 
   // ==================== 안전한 스토리지 헬퍼 ====================
@@ -45,6 +47,17 @@
     return Number.isFinite(val) && val >= 500 && val <= 2000 ? val : 930;
   }
 
+  function loadInitialCamHistory() {
+    const raw = safeGetStorage(STORAGE_KEYS.CAM_HISTORY);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
   // ==================== 상태 ====================
   const state = {
     tab: 'phrases',
@@ -67,7 +80,13 @@
     choiceQuestions: [],
     // 보여주기 모달 현재 아이템
     modalItem: null,
-    deferredInstallPrompt: null
+    deferredInstallPrompt: null,
+    // AI 사진 번역 상태
+    camMode: 'menu', // menu | sign
+    geminiKey: (safeGetStorage(STORAGE_KEYS.GEMINI_KEY) || '').trim(),
+    lastPhoto: null, // { dataUrl, base64, mimeType }
+    lastCamResult: null, // { mode, summary, items, time }
+    camHistory: loadInitialCamHistory()
   };
 
   // ==================== 유틸 & 토스트 ====================
@@ -91,8 +110,17 @@
       .replace(/"/g, '&quot;');
   }
 
+  function updateFavBadge() {
+    const badge = $('#favBadgeCount');
+    if (!badge) return;
+    const cnt = state.favs.size;
+    badge.textContent = cnt > 99 ? '99+' : String(cnt);
+    badge.classList.toggle('hidden', cnt === 0);
+  }
+
   function saveFavs() {
     safeSetStorage(STORAGE_KEYS.FAV, JSON.stringify([...state.favs]));
+    updateFavBadge();
   }
 
   function toggleFav(id) {
@@ -700,6 +728,7 @@
     const all = [...PHRASES, ...MENU];
     const favItems = all.filter((x) => state.favs.has(x.id));
     $('#favCount').textContent = `${favItems.length}개`;
+    updateFavBadge();
     const listEl = $('#favList');
     if (favItems.length === 0) {
       listEl.innerHTML = `
@@ -716,6 +745,353 @@
         return buildCardHTML(item, label);
       })
       .join('');
+  }
+
+  // ==================== 6. AI 사진 번역 (Gemini Vision) ====================
+  function updateApiKeyUI() {
+    const hasKey = Boolean(state.geminiKey);
+    const status = $('#apiKeyStatus');
+    const panel = $('#apiKeyPanel');
+    const input = $('#geminiKeyInput');
+    if (status) {
+      status.textContent = hasKey ? '✅ 등록됨' : '미등록';
+      status.classList.toggle('word', hasKey);
+      status.classList.toggle('must', !hasKey);
+    }
+    if (input && !input.value && hasKey) {
+      input.value = state.geminiKey;
+    }
+    if (panel && !hasKey) {
+      panel.classList.remove('hidden');
+    }
+  }
+
+  function saveCameraHistory(entry) {
+    state.camHistory = [entry, ...state.camHistory].slice(0, 5);
+    safeSetStorage(STORAGE_KEYS.CAM_HISTORY, JSON.stringify(state.camHistory));
+    renderCameraHistory();
+  }
+
+  function renderCameraHistory() {
+    const wrap = $('#cameraHistoryWrap');
+    const list = $('#cameraHistoryList');
+    if (!wrap || !list) return;
+    if (!state.camHistory.length) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    list.innerHTML = state.camHistory
+      .map((h, idx) => {
+        const modeIcon = h.mode === 'menu' ? '🍜 메뉴판' : '🪧 안내문';
+        const cnt = Array.isArray(h.items) ? h.items.length : 0;
+        return `
+          <button class="history-item" data-hidx="${idx}" type="button">
+            <div>
+              <strong>${modeIcon} · ${escapeHtml(h.summary || '사진 번역 결과')}</strong>
+              <span>${escapeHtml(h.time || '')} · 항목 ${cnt}개</span>
+            </div>
+            <span>보기 →</span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function compressImageToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSide = 1400;
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            if (width >= height) {
+              height = Math.round((height * maxSide) / width);
+              width = maxSide;
+            } else {
+              width = Math.round((width * maxSide) / height);
+              height = maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          const base64 = dataUrl.split(',')[1];
+          URL.revokeObjectURL(objUrl);
+          resolve({ dataUrl, base64, mimeType: 'image/jpeg' });
+        } catch (err) {
+          URL.revokeObjectURL(objUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error('이미지를 불러올 수 없어요. 다른 사진을 선택해 주세요.'));
+      };
+      img.src = objUrl;
+    });
+  }
+
+  function buildVisionPrompt(mode) {
+    if (mode === 'menu') {
+      return [
+        '당신은 일본 여행자용 메뉴판 번역 전문가입니다.',
+        '사진 속 일본어 메뉴판(손글씨, 세로쓰기, 어두운 조명 포함)에서 음식/음료 항목을 최대 25개까지 정확히 읽어 주세요.',
+        '반드시 아래 JSON 스키마로만 응답하세요:',
+        '{',
+        '  "summary": "이 메뉴판의 한 줄 한국어 요약 (예: 야키토리·하이볼 위주의 이자카야 메뉴판)",',
+        '  "items": [',
+        '    {',
+        '      "jp": "일본어 메뉴명 원문",',
+        '      "kana": "히라가나/가타카나 읽기",',
+        '      "koRead": "한국인이 그대로 읽을 수 있는 자연스러운 한글 발음",',
+        '      "ko": "자연스러운 한국어 메뉴명",',
+        '      "priceYen": 580,',
+        '      "desc": "주재료·맛·특징 한 줄 설명 (추천 메뉴면 추천 표시)",',
+        '      "allergy": "알레르기 주의 재료가 있으면 짧게, 없으면 빈 문자열"',
+        '    }',
+        '  ]',
+        '}',
+        '가격이 안 보이면 priceYen은 null로 두세요. 사진에 일본어 텍스트가 없으면 items를 빈 배열로 두고 summary에 안내 문구를 넣으세요.'
+      ].join('\n');
+    }
+    return [
+      '당신은 일본 여행자용 간판·안내문·표지판·약국 설명서 번역 전문가입니다.',
+      '사진 속 일본어 텍스트를 한국어로 이해하기 쉽게 번역하고 여행자가 꼭 알아야 할 주의사항을 정리해 주세요.',
+      '반드시 아래 JSON 스키마로만 응답하세요:',
+      '{',
+      '  "summary": "사진 전체의 핵심 의미 및 여행자 행동/주의사항 1~2줄 요약",',
+      '  "items": [',
+      '    {',
+      '      "jp": "핵심 일본어 문장 또는 표지 원문",',
+      '      "kana": "히라가나 읽기",',
+      '      "koRead": "자연스러운 한글 발음",',
+      '      "ko": "자연스러운 한국어 번역",',
+      '      "desc": "상황별 부가 설명 또는 주의사항 (없으면 빈 문자열)"',
+      '    }',
+      '  ]',
+      '}',
+      '사진에 일본어가 없으면 items를 빈 배열로 두고 summary에 안내 문구를 넣으세요.'
+    ].join('\n');
+  }
+
+  function parseJsonSafe(rawText) {
+    const cleaned = String(rawText || '')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+    return JSON.parse(cleaned);
+  }
+
+  async function callGeminiVision(base64, mimeType, mode) {
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    let lastErr = null;
+
+    for (const model of models) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.geminiKey)}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: buildVisionPrompt(mode) },
+                { inline_data: { mime_type: mimeType, data: base64 } }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2
+          }
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) throw new Error('번역 결과를 받지 못했어요. 사진을 조금 더 선명하게 찍어 주세요.');
+        return parseJsonSafe(text);
+      }
+
+      const errData = await res.json().catch(() => ({}));
+      const msg = errData?.error?.message || `HTTP ${res.status}`;
+      if (res.status === 400 && /API key/i.test(msg)) {
+        throw new Error('API 키가 올바르지 않습니다. 🔑 API 키 설정에서 키를 다시 확인해 주세요.');
+      }
+      if (res.status === 403) {
+        throw new Error('API 키 권한 오류입니다. Google AI Studio에서 새 키를 발급받아 입력해 주세요.');
+      }
+      lastErr = new Error(res.status === 429 ? '무료 사용량 한도에 잠시 도달했습니다. 1분 후 다시 시도해 주세요.' : `번역 요청 실패 (${msg})`);
+      // 404/429/503이면 다음 폴백 모델 재시도
+      if (![404, 429, 503].includes(res.status)) break;
+    }
+
+    throw lastErr || new Error('번역 중 오류가 발생했어요.');
+  }
+
+  function renderCameraResult(result) {
+    state.lastCamResult = result;
+    const wrap = $('#cameraResultWrap');
+    const summaryBox = $('#cameraSummaryBox');
+    const listEl = $('#cameraResultList');
+    const items = Array.isArray(result.items) ? result.items : [];
+
+    $('#cameraResultTitle').textContent = result.mode === 'menu' ? '🍜 메뉴판 번역 결과' : '🪧 간판·안내문 번역 결과';
+    $('#cameraResultCount').textContent = `${items.length}개`;
+
+    if (result.summary) {
+      summaryBox.innerHTML = `<span>✨ <strong>AI 요약:</strong> ${escapeHtml(result.summary)}</span>`;
+      summaryBox.classList.remove('hidden');
+    } else {
+      summaryBox.classList.add('hidden');
+    }
+
+    if (items.length === 0) {
+      listEl.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-emoji">📷</div>
+          <p>인식된 일본어 항목이 없어요.<br/>글자가 또렷하게 나오도록 가까이서 다시 찍어 보세요.</p>
+        </div>
+      `;
+      wrap.classList.remove('hidden');
+      return;
+    }
+
+    listEl.innerHTML = items
+      .map((item, idx) => {
+        const yen = Number(item.priceYen);
+        let priceHtml = '';
+        if (result.mode === 'menu' && Number.isFinite(yen) && yen > 0) {
+          const krw = Math.round((yen * state.ratePer100) / 100);
+          priceHtml = `<span class="price-badge">¥${yen.toLocaleString()} (약 ${krw.toLocaleString()}원)</span>`;
+        }
+        const allergyHtml = item.allergy ? `<span class="badge must">⚠️ ${escapeHtml(item.allergy)}</span>` : '';
+        const actionLabel = result.mode === 'menu' ? '📱 주문하기' : '📱 보여주기';
+        return `
+          <article class="phrase-card" data-cam-idx="${idx}">
+            <div class="card-top">
+              <div class="card-badges">
+                <span class="badge accent">${result.mode === 'menu' ? `메뉴 ${idx + 1}` : `안내 ${idx + 1}`}</span>
+                ${allergyHtml}
+              </div>
+              ${priceHtml}
+            </div>
+            <p class="card-ko">${escapeHtml(item.ko || '')}</p>
+            ${item.koRead ? `<div class="card-read-box">${escapeHtml(item.koRead)}</div>` : ''}
+            <p class="card-jp">${escapeHtml(item.jp || '')}</p>
+            ${item.kana ? `<p class="card-kana">${escapeHtml(item.kana)}</p>` : ''}
+            ${item.desc ? `<p class="card-tip">💡 ${escapeHtml(item.desc)}</p>` : ''}
+            <div class="card-actions">
+              <button class="pill-btn primary" data-cam-action="speak" data-cam-idx="${idx}" type="button">🔊 듣기</button>
+              <button class="pill-btn" data-cam-action="slow" data-cam-idx="${idx}" type="button">🐢 천천히</button>
+              <button class="pill-btn show-btn" data-cam-action="show" data-cam-idx="${idx}" type="button">${actionLabel}</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    wrap.classList.remove('hidden');
+  }
+
+  async function runPhotoTranslation() {
+    const errBox = $('#cameraErrorBox');
+    errBox.classList.add('hidden');
+
+    if (!navigator.onLine) {
+      errBox.textContent = '📡 현재 오프라인 상태입니다. 사진 번역은 인터넷 연결이 필요해요. 오프라인에서는 아래 🍢 메뉴사전을 이용해 보세요!';
+      errBox.classList.remove('hidden');
+      return;
+    }
+
+    if (!state.geminiKey) {
+      $('#apiKeyPanel').classList.remove('hidden');
+      errBox.textContent = '🔑 먼저 위 설정창에서 Google Gemini 무료 API 키를 1회 입력·저장해 주세요.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+
+    if (!state.lastPhoto) return;
+
+    const loading = $('#cameraLoading');
+    $('#cameraLoadingText').textContent =
+      state.camMode === 'menu'
+        ? '🍜 AI가 메뉴판 글자와 가격을 읽고 한국어로 정리 중...'
+        : '🪧 AI가 간판·안내문을 읽고 번역하는 중...';
+    loading.classList.remove('hidden');
+
+    try {
+      const parsed = await callGeminiVision(state.lastPhoto.base64, state.lastPhoto.mimeType, state.camMode);
+      const now = new Date();
+      const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const resultObj = {
+        mode: state.camMode,
+        summary: parsed.summary || '',
+        items: Array.isArray(parsed.items) ? parsed.items : [],
+        time: timeStr
+      };
+      renderCameraResult(resultObj);
+      if (resultObj.items.length > 0) {
+        saveCameraHistory(resultObj);
+        showToast(`✅ ${resultObj.items.length}개 항목을 번역했어요!`);
+        $('#cameraResultWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } catch (err) {
+      errBox.textContent = `⚠️ ${err.message || '사진 번역에 실패했습니다.'}`;
+      errBox.classList.remove('hidden');
+    } finally {
+      loading.classList.add('hidden');
+    }
+  }
+
+  async function handlePhotoSelected(file) {
+    if (!file) return;
+    $('#cameraErrorBox').classList.add('hidden');
+    try {
+      const compressed = await compressImageToBase64(file);
+      state.lastPhoto = compressed;
+      $('#photoPreviewImg').src = compressed.dataUrl;
+      $('#photoPreviewWrap').classList.remove('hidden');
+      await runPhotoTranslation();
+    } catch (err) {
+      $('#cameraErrorBox').textContent = `⚠️ ${err.message || '사진을 처리하지 못했어요.'}`;
+      $('#cameraErrorBox').classList.remove('hidden');
+    }
+  }
+
+  async function testGeminiApiKey() {
+    const key = ($('#geminiKeyInput').value || '').trim();
+    if (!key) {
+      showToast('API 키를 먼저 입력해 주세요');
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast('인터넷 연결 후 테스트해 주세요');
+      return;
+    }
+    showToast('🔍 API 키 연결 확인 중...');
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+      if (res.ok) {
+        state.geminiKey = key;
+        safeSetStorage(STORAGE_KEYS.GEMINI_KEY, key);
+        updateApiKeyUI();
+        $('#apiKeyPanel').classList.add('hidden');
+        showToast('✅ 연결 성공! API 키가 저장되었습니다');
+      } else {
+        showToast('❌ 유효하지 않은 API 키입니다');
+      }
+    } catch (_) {
+      showToast('❌ 네트워크 연결을 확인해 주세요');
+    }
   }
 
   // ==================== 모달 제어 (스크롤 잠금 & ESC) ====================
@@ -768,9 +1144,15 @@
       n.classList.toggle('active', isActive);
       n.setAttribute('aria-current', isActive ? 'page' : 'false');
     });
+    const favHeader = $('#favHeaderBtn');
+    if (favHeader) favHeader.classList.toggle('active', tab === 'favorites');
     window.scrollTo({ top: 0, behavior: 'instant' });
 
     if (tab === 'favorites') renderFavorites();
+    if (tab === 'camera') {
+      updateApiKeyUI();
+      renderCameraHistory();
+    }
     if (tab === 'quiz') {
       if (state.quizPool.length === 0 || $('#quizCatSelect').value === 'fav') {
         buildQuizPool(true);
@@ -826,11 +1208,117 @@
     });
 
     // 헤더 버튼
+    $('#favHeaderBtn').addEventListener('click', () => switchTab('favorites'));
     $('#themeBtn').addEventListener('click', () => {
       const cur = document.documentElement.getAttribute('data-theme');
       applyTheme(cur === 'dark' ? 'light' : 'dark');
     });
     $('#installBtn').addEventListener('click', () => openModal('installModal'));
+
+    // AI 사진 번역 이벤트
+    $('#toggleApiKeyBtn').addEventListener('click', () => $('#apiKeyPanel').classList.toggle('hidden'));
+    $('#toggleKeyVisBtn').addEventListener('click', () => {
+      const inp = $('#geminiKeyInput');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+    $('#saveApiKeyBtn').addEventListener('click', () => {
+      const key = ($('#geminiKeyInput').value || '').trim();
+      if (!key) {
+        showToast('API 키를 입력해 주세요');
+        return;
+      }
+      state.geminiKey = key;
+      safeSetStorage(STORAGE_KEYS.GEMINI_KEY, key);
+      updateApiKeyUI();
+      $('#apiKeyPanel').classList.add('hidden');
+      showToast('🔑 API 키가 기기에 안전하게 저장되었어요');
+    });
+    $('#testApiKeyBtn').addEventListener('click', testGeminiApiKey);
+    $('#deleteApiKeyBtn').addEventListener('click', () => {
+      state.geminiKey = '';
+      $('#geminiKeyInput').value = '';
+      safeSetStorage(STORAGE_KEYS.GEMINI_KEY, '');
+      updateApiKeyUI();
+      showToast('API 키를 삭제했어요');
+    });
+
+    $$('.camera-mode-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.camMode = btn.dataset.cmode;
+        $$('.camera-mode-seg .seg-btn').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+      });
+    });
+
+    $('#openCameraBtn').addEventListener('click', () => $('#cameraCaptureInput').click());
+    $('#openGalleryBtn').addEventListener('click', () => $('#cameraGalleryInput').click());
+    $('#cameraCaptureInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      handlePhotoSelected(file);
+    });
+    $('#cameraGalleryInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      handlePhotoSelected(file);
+    });
+    $('#retranslateBtn').addEventListener('click', runPhotoTranslation);
+    $('#clearPhotoBtn').addEventListener('click', () => {
+      state.lastPhoto = null;
+      $('#photoPreviewImg').removeAttribute('src');
+      $('#photoPreviewWrap').classList.add('hidden');
+      $('#cameraErrorBox').classList.add('hidden');
+    });
+
+    $('#cameraResultList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cam-action]');
+      if (!btn || !state.lastCamResult) return;
+      const idx = Number(btn.dataset.camIdx);
+      const item = state.lastCamResult.items[idx];
+      if (!item) return;
+      const action = btn.dataset.camAction;
+
+      if (action === 'speak') {
+        speakJP(item.jp || item.kana, 1.0);
+      } else if (action === 'slow') {
+        speakJP(item.jp || item.kana, 0.68);
+      } else if (action === 'show') {
+        if (state.lastCamResult.mode === 'menu') {
+          openShowModal({
+            jp: `${item.jp} を1つください。`,
+            kana: item.kana ? `${item.kana} をひとつください。` : '',
+            ko: `${item.ko} 하나 주세요.`,
+            koRead: item.koRead ? `${item.koRead} 히토츠 구다사이` : ''
+          });
+        } else {
+          openShowModal({
+            jp: item.jp,
+            kana: item.kana || '',
+            ko: item.ko || '',
+            koRead: item.koRead || ''
+          });
+        }
+      }
+    });
+
+    $('#cameraHistoryList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-hidx]');
+      if (!btn) return;
+      const entry = state.camHistory[Number(btn.dataset.hidx)];
+      if (entry) {
+        renderCameraResult(entry);
+        showToast('최근 번역 결과를 불러왔어요');
+      }
+    });
+    $('#clearHistoryBtn').addEventListener('click', () => {
+      state.camHistory = [];
+      safeSetStorage(STORAGE_KEYS.CAM_HISTORY, '[]');
+      renderCameraHistory();
+      showToast('최근 번역 기록을 비웠어요');
+    });
 
     // 모달 닫기 (클릭 + ESC)
     document.addEventListener('click', (e) => {
@@ -1048,6 +1536,9 @@
   // ==================== 초기화 ====================
   initTheme();
   updateOnlineStatus();
+  updateFavBadge();
+  updateApiKeyUI();
+  renderCameraHistory();
   renderCategoryGrid();
   renderPhrases();
   renderMenuCatBar();
