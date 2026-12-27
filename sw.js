@@ -1,14 +1,16 @@
-const CACHE_NAME = 'tabinote-cache-v6';
+const CACHE_NAME = 'tabinote-cache-v7';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=6',
+  './styles.css?v=7',
   './manifest.webmanifest',
-  './js/data-phrases.js?v=6',
-  './js/data-vocab.js?v=6',
-  './js/data-menu.js?v=6',
-  './js/data-grammar.js?v=6',
-  './js/app.js?v=6',
+  './js/data-phrases.js?v=7',
+  './js/data-vocab.js?v=7',
+  './js/data-menu.js?v=7',
+  './js/data-grammar.js?v=7',
+  './js/data-jlpt-n5.js?v=7',
+  './js/app.js?v=7',
+  './js/jlpt-module.js?v=7',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -34,6 +36,11 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
+
+  // MP3 오디오 및 Range 스트리밍 요청은 서비스워커를 거치지 않고 브라우저가 직접 처리 (iOS/Android 시크바 호환)
+  if (event.request.headers.has('range') || reqUrl.pathname.endsWith('.mp3')) {
+    return;
+  }
 
   // Network-First: 온라인이면 최신본 즉시 반영 + 캐시 갱신, 오프라인이면 캐시 즉시 응답
   event.respondWith(

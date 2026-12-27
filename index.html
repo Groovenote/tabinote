@@ -8,12 +8,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="타비노트" />
-  <meta name="description" content="일본어 필수 회화 194개, 필수 단어장·메뉴판 사전 370+항목, 핵심 문법 30강·50음도·동사활용표, AI 사진 번역, 퀴즈·환율까지 오프라인 올인원 일본어 교재 앱" />
+  <meta name="description" content="일본어 필수 회화 194개, 필수 단어장·메뉴판 사전 370+항목, 핵심 문법 30강, JLPT N5 기초교재 11챕터·청해 MP3 12트랙·실전모의고사, AI 사진 번역까지 오프라인 올인원 일본어 앱" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <title>타비노트 — 일본어 올인원 교재 · 여행 포켓북</title>
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <span class="brand-stamp" aria-hidden="true">旅</span>
         <div class="brand-text">
           <h1>타비노트</h1>
-          <span class="brand-sub">일본어 교재 · 여행 포켓북 · v6</span>
+          <span class="brand-sub">일본어 교재 · JLPT N5 · 여행 포켓북 · v7</span>
         </div>
       </div>
       <div class="header-actions">
@@ -451,6 +451,9 @@
         </div>
       </section>
 
+      <!-- ==================== 5.5 JLPT N5 교재·청해·모의고사 전용 탭 ==================== -->
+      <section id="view-jlpt" class="view" aria-label="JLPT N5 교재 및 청해"></section>
+
       <!-- ==================== 6. 즐겨찾기 뷰 (헤더 ⭐ 버튼) ==================== -->
       <section id="view-favorites" class="view" aria-label="내 즐겨찾기">
         <div class="emergency-strip">
@@ -469,7 +472,7 @@
       </section>
     </main>
 
-    <!-- 하단 5탭 네비게이션 -->
+    <!-- 하단 6탭 네비게이션 -->
     <nav class="bottom-nav" aria-label="주요 메뉴">
       <button class="nav-item active" data-tab="phrases" type="button">
         <span class="nav-icon">🗣️</span>
@@ -485,11 +488,15 @@
       </button>
       <button class="nav-item" data-tab="grammar" type="button">
         <span class="nav-icon">📘</span>
-        <span class="nav-label">문법교재</span>
+        <span class="nav-label">문법</span>
+      </button>
+      <button class="nav-item nav-jlpt" data-tab="jlpt" type="button">
+        <span class="nav-icon">🎧</span>
+        <span class="nav-label">N5교재</span>
       </button>
       <button class="nav-item" data-tab="study" type="button">
         <span class="nav-icon">🎯</span>
-        <span class="nav-label">퀴즈·도구</span>
+        <span class="nav-label">퀴즈</span>
       </button>
     </nav>
   </div>
@@ -551,10 +558,12 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./js/data-phrases.js?v=6"></script>
-  <script src="./js/data-vocab.js?v=6"></script>
-  <script src="./js/data-menu.js?v=6"></script>
-  <script src="./js/data-grammar.js?v=6"></script>
-  <script src="./js/app.js?v=6"></script>
+  <script src="./js/data-phrases.js?v=7"></script>
+  <script src="./js/data-vocab.js?v=7"></script>
+  <script src="./js/data-menu.js?v=7"></script>
+  <script src="./js/data-grammar.js?v=7"></script>
+  <script src="./js/data-jlpt-n5.js?v=7"></script>
+  <script src="./js/app.js?v=7"></script>
+  <script src="./js/jlpt-module.js?v=7"></script>
 </body>
 </html>

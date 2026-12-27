@@ -1243,6 +1243,7 @@
 
     if (tab === 'favorites') renderFavorites();
     if (tab === 'camera') { updateApiKeyUI(); renderCameraHistory(); }
+    if (tab === 'jlpt' && window.TABI_JLPT_UI) window.TABI_JLPT_UI.onTabEnter();
     if (tab === 'study' && (state.quizPool.length === 0 || $('#quizCatSelect').value === 'fav')) {
       buildQuizPool(true);
     }
@@ -1584,6 +1585,13 @@
     window.addEventListener('online', updateOnlineStatus);
     window.addEventListener('offline', updateOnlineStatus);
   }
+
+  window.TABI_BRIDGE = {
+    speakJP,
+    showToast,
+    escapeHtml,
+    switchTab
+  };
 
   // ==================== 초기화 ====================
   initTheme();
