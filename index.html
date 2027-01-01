@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <title>타비노트 — 일본어 올인원 교재 · 여행 포켓북</title>
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -23,7 +23,7 @@
         <span class="brand-stamp" aria-hidden="true">旅</span>
         <div class="brand-text">
           <h1>타비노트</h1>
-          <span class="brand-sub">일본어 교재 · JLPT N5 · 여행 포켓북 · v7</span>
+          <span class="brand-sub">일본어 교재 · JLPT N5 · 여행 포켓북 · v8</span>
         </div>
       </div>
       <div class="header-actions">
@@ -94,10 +94,19 @@
       <section id="view-camera" class="view" aria-label="AI 사진 번역">
         <div class="tool-card camera-hero">
           <div class="tool-header">
-            <h2>📷 일본어 사진 번역 (AI)</h2>
-            <button id="toggleApiKeyBtn" class="text-btn" type="button">🔑 API 키</button>
+            <h2>📷 일본어 사진 번역</h2>
+            <div class="camera-head-actions">
+              <button id="toggleLocalAiBtn" class="text-btn accent" type="button">📱 오프라인</button>
+              <button id="toggleApiKeyBtn" class="text-btn" type="button">🔑 API 키</button>
+            </div>
           </div>
-          <p class="tool-desc">메뉴판이나 안내판을 찍으면 번역된 한글만 깔끔하게 보여주고, 원할 때만 설명을 펼쳐볼 수 있어요.</p>
+          <p class="tool-desc">온라인에서는 Gemini로 바로 촬영·번역하고, 오프라인에서는 아이폰 <strong>Locally AI (Gemma 4 E4B)</strong>와 연동해 쓸 수 있어요.</p>
+
+          <!-- 오프라인 자동 감지 배너 -->
+          <div id="cameraOfflineBanner" class="offline-camera-banner hidden">
+            <strong>📡 현재 오프라인 모드</strong>
+            <span>아래 <b>Locally AI (Gemma 4 E4B)</b>로 인터넷 없이 사진 번역을 이어갈 수 있어요.</span>
+          </div>
 
           <!-- API 키 설정 패널 -->
           <div id="apiKeyPanel" class="api-panel hidden">
@@ -125,6 +134,69 @@
           <div class="segmented full camera-mode-seg" role="tablist" aria-label="사진 번역 모드">
             <button id="camModeMenuBtn" class="seg-btn active" role="tab" aria-selected="true" data-cmode="menu" type="button">🍜 메뉴판 모드</button>
             <button id="camModeSignBtn" class="seg-btn" role="tab" aria-selected="false" data-cmode="sign" type="button">🪧 간판·안내문</button>
+          </div>
+
+          <!-- 오프라인 로컬 LLM (Locally AI · Gemma 4 E4B) 연동 패널 -->
+          <div id="localAiPanel" class="local-ai-panel hidden">
+            <div class="api-panel-head">
+              <strong>📱 오프라인 로컬 AI (Locally AI · Gemma 4)</strong>
+              <span class="badge word">오프라인 가능</span>
+            </div>
+            <p class="api-help">
+              위에서 <b>메뉴판 / 간판 모드</b>를 고른 뒤, <b>단축어 원터치</b> 또는 <b>복사·붙여넣기</b>로 Locally AI 번역 결과를 타비노트 카드로 불러옵니다.
+            </p>
+
+            <!-- 방식 1: Apple 단축어 원터치 실행 -->
+            <div class="local-block">
+              <div class="local-block-title">⚡ 방법 1 · Apple 단축어 원터치 (추천)</div>
+              <div class="local-shortcut-row">
+                <input id="localShortcutNameInput" type="text" placeholder="단축어 이름 (예: 타비노트번역)" autocomplete="off" spellcheck="false" />
+                <button id="saveShortcutNameBtn" class="small-action-btn" type="button">이름 저장</button>
+              </div>
+              <button id="runLocalShortcutBtn" class="action-btn primary local-shortcut-btn" type="button">
+                ⚡ Locally AI 단축어 실행 (촬영 → 오프라인 번역)
+              </button>
+            </div>
+
+            <!-- 방식 2: 프롬프트 복사 & 결과 붙여넣기 -->
+            <div class="local-block">
+              <div class="local-block-title">📋 방법 2 · 직접 복사 / 결과 불러오기</div>
+              <div class="local-step-grid">
+                <button id="copyLocalPromptBtn" class="small-action-btn" type="button">1) 프롬프트 복사</button>
+                <button id="pasteLocalResultBtn" class="small-action-btn primary" type="button">2) 결과 자동 붙여넣기</button>
+              </div>
+              <div class="local-paste-box">
+                <textarea id="localResultTextarea" rows="3" placeholder="자동 붙여넣기가 안 되면 여기에 Locally AI 번역 결과를 길게 눌러 붙여넣고 아래 버튼을 누르세요."></textarea>
+                <div class="local-paste-actions">
+                  <button id="parseLocalTextBtn" class="small-action-btn primary" type="button">✨ 번역 카드로 변환</button>
+                  <button id="clearLocalTextBtn" class="small-action-btn" type="button">비우기</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 아이폰 단축어 1분 설정 가이드 -->
+            <details class="local-guide">
+              <summary>🛠️ 아이폰 단축어 1분 설정 가이드 (최초 1회)</summary>
+              <div class="local-guide-body">
+                <p>아이폰 <strong>단축어(Shortcuts)</strong> 앱에서 새 단축어를 만들고 이름을 <strong id="guideShortcutNameLabel">타비노트번역</strong>으로 지정한 뒤, 아래 4개 동작을 순서대로 추가하세요.</p>
+                <ol>
+                  <li><strong>사진 찍기</strong> (또는 <strong>사진 선택</strong>) 추가</li>
+                  <li><strong>Locally AI</strong>의 <strong>Ask Locally AI</strong> 동작 추가<br />
+                    <small>· 모델: <b>Gemma 4 E4B</b> · 프롬프트: <b>단축어 입력</b> · 이미지: <b>사진</b></small>
+                  </li>
+                  <li><strong>URL 인코딩</strong> 추가 (대상: <b>Ask Locally AI 결과</b>)</li>
+                  <li><strong>URL 열기</strong> 추가 후 아래 주소를 넣고 끝에 <b>URL 인코딩된 텍스트</b>를 붙이기</li>
+                </ol>
+                <div class="local-url-row">
+                  <code id="localCallbackPrefix">https://groovenote.github.io/tabinote/#local_result=</code>
+                  <button id="copyCallbackUrlBtn" class="mini-pill" type="button">복사</button>
+                </div>
+                <p class="local-guide-tip">
+                  💡 <strong>팁 1:</strong> 결과가 길거나 홈 화면 앱 안에서 보고 싶다면 3~4번 대신 <b>[클립보드에 복사]</b>만 넣은 뒤 타비노트에서 <b>[2) 결과 자동 붙여넣기]</b>를 누르세요.<br />
+                  💡 <strong>팁 2:</strong> Locally AI 단축어에 이미지 칸이 없다면 <b>방법 2</b>로 프롬프트를 복사해 Locally AI 앱에서 사진 첨부 후 결과를 붙여넣으면 됩니다.
+                </p>
+              </div>
+            </details>
           </div>
 
           <input id="cameraCaptureInput" type="file" accept="image/*" capture="environment" class="hidden" />
@@ -558,12 +630,12 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./js/data-phrases.js?v=7"></script>
-  <script src="./js/data-vocab.js?v=7"></script>
-  <script src="./js/data-menu.js?v=7"></script>
-  <script src="./js/data-grammar.js?v=7"></script>
-  <script src="./js/data-jlpt-n5.js?v=7"></script>
-  <script src="./js/app.js?v=7"></script>
-  <script src="./js/jlpt-module.js?v=7"></script>
+  <script src="./js/data-phrases.js?v=8"></script>
+  <script src="./js/data-vocab.js?v=8"></script>
+  <script src="./js/data-menu.js?v=8"></script>
+  <script src="./js/data-grammar.js?v=8"></script>
+  <script src="./js/data-jlpt-n5.js?v=8"></script>
+  <script src="./js/app.js?v=8"></script>
+  <script src="./js/jlpt-module.js?v=8"></script>
 </body>
 </html>

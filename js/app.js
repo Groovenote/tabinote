@@ -18,7 +18,8 @@
     RATE: 'tabinote_rate_v1',
     GEMINI_KEY: 'tabinote_gemini_key_v1',
     CAM_HISTORY: 'tabinote_cam_history_v1',
-    GRAMMAR_DONE: 'tabinote_grammar_done_v1'
+    GRAMMAR_DONE: 'tabinote_grammar_done_v1',
+    LOCAL_SHORTCUT: 'tabinote_shortcut_name_v1'
   };
 
   // ==================== 안전한 스토리지 헬퍼 ====================
@@ -100,6 +101,8 @@
     // AI 사진 번역
     camMode: 'menu',
     geminiKey: (safeGetStorage(STORAGE_KEYS.GEMINI_KEY) || '').trim(),
+    shortcutName: (safeGetStorage(STORAGE_KEYS.LOCAL_SHORTCUT) || '타비노트번역').trim() || '타비노트번역',
+    localPanelManual: null, // null이면 오프라인 시 자동 열림, true/false면 수동 제어
     lastPhoto: null,
     lastCamResult: null,
     camHistory: loadInitialCamHistory()
@@ -244,7 +247,10 @@
   }
 
   function updateOnlineStatus() {
-    $('#offlineBadge').classList.toggle('hidden', navigator.onLine);
+    const isOffline = !navigator.onLine;
+    $('#offlineBadge').classList.toggle('hidden', !isOffline);
+    updateApiKeyUI();
+    updateLocalAiUI();
   }
 
   // ==================== 공용 카드 HTML ====================
@@ -901,7 +907,33 @@
     listEl.innerHTML = favItems.map((item) => buildCardHTML(item, getItemBadgeLabel(item))).join('');
   }
 
-  // ==================== 7. AI 사진 번역 (Gemini Vision) ====================
+  // ==================== 7. AI 사진 번역 (Gemini Vision + 오프라인 Locally AI) ====================
+  function getLocalCallbackPrefix() {
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      return `${window.location.origin}${window.location.pathname}#local_result=`;
+    }
+    return 'https://groovenote.github.io/tabinote/#local_result=';
+  }
+
+  function updateLocalAiUI() {
+    const isOffline = !navigator.onLine;
+    const banner = $('#cameraOfflineBanner');
+    const panel = $('#localAiPanel');
+    const nameInput = $('#localShortcutNameInput');
+    const guideLabel = $('#guideShortcutNameLabel');
+    const cbCode = $('#localCallbackPrefix');
+
+    if (banner) banner.classList.toggle('hidden', !isOffline);
+    if (nameInput && document.activeElement !== nameInput) nameInput.value = state.shortcutName;
+    if (guideLabel) guideLabel.textContent = state.shortcutName;
+    if (cbCode) cbCode.textContent = getLocalCallbackPrefix();
+
+    if (panel) {
+      const shouldShow = state.localPanelManual !== null ? state.localPanelManual : isOffline;
+      panel.classList.toggle('hidden', !shouldShow);
+    }
+  }
+
   function updateApiKeyUI() {
     const hasKey = Boolean(state.geminiKey);
     const status = $('#apiKeyStatus');
@@ -913,7 +945,8 @@
       status.classList.toggle('must', !hasKey);
     }
     if (input && !input.value && hasKey) input.value = state.geminiKey;
-    if (panel && !hasKey) panel.classList.remove('hidden');
+    if (panel && !hasKey && navigator.onLine) panel.classList.remove('hidden');
+    if (panel && !navigator.onLine) panel.classList.add('hidden');
   }
 
   function saveCameraHistory(entry) {
@@ -934,11 +967,12 @@
     list.innerHTML = state.camHistory
       .map((h, idx) => {
         const modeIcon = h.mode === 'menu' ? '🍜 메뉴판' : '🪧 안내문';
+        const srcTag = h.source === 'local' ? ' · 📱로컬' : '';
         const cnt = Array.isArray(h.items) ? h.items.length : 0;
         return `
           <button class="history-item" data-hidx="${idx}" type="button">
             <div>
-              <strong>${modeIcon} · ${escapeHtml(h.summary || '사진 번역 결과')}</strong>
+              <strong>${modeIcon}${srcTag} · ${escapeHtml(h.summary || '사진 번역 결과')}</strong>
               <span>${escapeHtml(h.time || '')} · 항목 ${cnt}개</span>
             </div>
             <span>보기 →</span>
@@ -1003,6 +1037,252 @@
     ].join('\n');
   }
 
+  function buildLocalVisionPrompt(mode) {
+    if (mode === 'menu') {
+      return [
+        '일본어 메뉴판 사진을 보고 한국어로 번역해 주세요. 다른 말 없이 아래 JSON만 출력하세요.',
+        '{"mode":"menu","summary":"한 줄 요약","items":[{"jp":"일본어 원문","kana":"히라가나","koRead":"한글 발음","ko":"한국어 메뉴명","priceYen":580,"desc":"간단한 설명","allergy":""}]}',
+        '규칙: 가격은 숫자만(없으면 null), 최대 20개 항목, 코드블록 없이 순수 JSON만 출력.'
+      ].join('\n');
+    }
+    return [
+      '사진 속 일본어 간판/안내문을 한국어로 번역해 주세요. 다른 말 없이 아래 JSON만 출력하세요.',
+      '{"mode":"sign","summary":"전체 핵심 요약","items":[{"jp":"일본어 원문","kana":"히라가나","koRead":"한글 발음","ko":"자연스러운 한국어 번역","desc":"부가 설명"}]}',
+      '규칙: 코드블록 없이 순수 JSON만 출력.'
+    ].join('\n');
+  }
+
+  function parsePriceNumber(val) {
+    if (typeof val === 'number' && Number.isFinite(val)) return val > 0 ? Math.round(val) : null;
+    if (typeof val === 'string') {
+      const m = val.replace(/,/g, '').match(/\d+/);
+      if (m) {
+        const n = Number(m[0]);
+        return Number.isFinite(n) && n > 0 ? n : null;
+      }
+    }
+    return null;
+  }
+
+  function normalizeVisionItem(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const jp = String(raw.jp || raw.japanese || raw.original || raw.text || '').trim();
+    const ko = String(raw.ko || raw.korean || raw.translation || raw.meaning || jp).trim();
+    if (!jp && !ko) return null;
+    return {
+      jp: jp || ko,
+      kana: String(raw.kana || raw.hiragana || raw.furigana || '').trim(),
+      koRead: String(raw.koRead || raw.reading || raw.pronunciation || '').trim(),
+      ko,
+      priceYen: parsePriceNumber(raw.priceYen ?? raw.price ?? raw.yen),
+      desc: String(raw.desc || raw.description || raw.note || '').trim(),
+      allergy: String(raw.allergy || '').trim()
+    };
+  }
+
+  function parseLocalAiResult(rawText) {
+    const raw = String(rawText || '').trim();
+    if (!raw) throw new Error('붙여넣은 내용이 비어 있어요.');
+
+    // 1단계: 코드블록 제거 및 JSON 블록 추출 시도
+    const stripped = raw.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+    const candidates = [stripped];
+    const firstObj = stripped.indexOf('{');
+    const lastObj = stripped.lastIndexOf('}');
+    if (firstObj !== -1 && lastObj > firstObj) {
+      candidates.push(stripped.slice(firstObj, lastObj + 1));
+    }
+    const firstArr = stripped.indexOf('[');
+    const lastArr = stripped.lastIndexOf(']');
+    if (firstArr !== -1 && lastArr > firstArr) {
+      candidates.push(stripped.slice(firstArr, lastArr + 1));
+    }
+
+    for (const cand of candidates) {
+      const cleaned = cand
+        .replace(/,\s*([}\]])/g, '$1')
+        .replace(/[\u201C\u201D]/g, '"');
+      try {
+        const parsed = JSON.parse(cleaned);
+        if (Array.isArray(parsed)) {
+          const items = parsed.map(normalizeVisionItem).filter(Boolean);
+          if (items.length) return { mode: state.camMode, summary: '', items };
+        } else if (parsed && typeof parsed === 'object') {
+          const arr = Array.isArray(parsed.items)
+            ? parsed.items
+            : Array.isArray(parsed.menu)
+              ? parsed.menu
+              : Array.isArray(parsed.results)
+                ? parsed.results
+                : [];
+          const items = arr.map(normalizeVisionItem).filter(Boolean);
+          if (items.length || parsed.summary) {
+            return {
+              mode: parsed.mode === 'sign' || parsed.mode === 'menu' ? parsed.mode : state.camMode,
+              summary: String(parsed.summary || '').trim(),
+              items
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2단계: JSON이 아닌 일반 텍스트/목록 응답도 줄 단위 카드로 안전 폴백
+    const lines = stripped
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*(?:[-*•・]|\d+[.)])\s*/, '').trim())
+      .filter((l) => l.length > 0);
+
+    const items = [];
+    for (const line of lines.slice(0, 30)) {
+      const priceMatch = line.match(/(?:¥|￥)\s*([\d,]+)|([\d,]+)\s*(?:円|엔)/);
+      const priceYen = priceMatch ? parsePriceNumber(priceMatch[1] || priceMatch[2]) : null;
+      const body = line.replace(/(?:¥|￥)\s*[\d,]+|[\d,]+\s*(?:円|엔)/g, '').trim();
+      const parts = body.split(/\s*(?:[:：\-–—→=>|])\s*/).filter(Boolean);
+      if (parts.length >= 2) {
+        const hasJpFirst = /[\u3040-\u30FF\u4E00-\u9FFF]/.test(parts[0]);
+        items.push({
+          jp: hasJpFirst ? parts[0] : parts[1],
+          kana: '',
+          koRead: '',
+          ko: hasJpFirst ? parts.slice(1).join(' · ') : parts[0],
+          priceYen,
+          desc: '',
+          allergy: ''
+        });
+      } else {
+        items.push({
+          jp: body,
+          kana: '',
+          koRead: '',
+          ko: body,
+          priceYen,
+          desc: '',
+          allergy: ''
+        });
+      }
+    }
+
+    if (!items.length) throw new Error('번역 결과를 해석하지 못했어요.');
+    return {
+      mode: state.camMode,
+      summary: 'Locally AI 오프라인 번역 결과',
+      items
+    };
+  }
+
+  async function copyTextSafe(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function importLocalTranslation(rawText) {
+    const errBox = $('#cameraErrorBox');
+    errBox.classList.add('hidden');
+    try {
+      const parsed = parseLocalAiResult(rawText);
+      const now = new Date();
+      const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const resultObj = {
+        mode: parsed.mode || state.camMode,
+        source: 'local',
+        summary: parsed.summary || '',
+        items: parsed.items || [],
+        time: timeStr
+      };
+      renderCameraResult(resultObj);
+      if (resultObj.items.length > 0) {
+        saveCameraHistory(resultObj);
+        showToast(`📱 오프라인 번역 ${resultObj.items.length}개 항목을 불러왔어요!`);
+        $('#cameraResultWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return true;
+    } catch (err) {
+      errBox.textContent = `⚠️ ${err.message || 'Locally AI 결과를 불러오지 못했어요.'}`;
+      errBox.classList.remove('hidden');
+      return false;
+    }
+  }
+
+  async function launchLocalShortcut() {
+    const name = ($('#localShortcutNameInput')?.value || state.shortcutName || '타비노트번역').trim();
+    if (!name) {
+      showToast('단축어 이름을 입력해 주세요');
+      return;
+    }
+    state.shortcutName = name;
+    safeSetStorage(STORAGE_KEYS.LOCAL_SHORTCUT, name);
+    updateLocalAiUI();
+
+    const prompt = buildLocalVisionPrompt(state.camMode);
+    await copyTextSafe(prompt);
+    showToast(`⚡ "${name}" 단축어를 실행합니다...`);
+    const url = `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(prompt)}`;
+    window.location.href = url;
+  }
+
+  async function handleLocalResultFromUrl() {
+    const hash = window.location.hash || '';
+    const searchParams = new URLSearchParams(window.location.search || '');
+    let encoded = '';
+
+    if (hash.startsWith('#local_result=')) {
+      encoded = hash.slice('#local_result='.length);
+    } else if (searchParams.has('local_result')) {
+      encoded = searchParams.get('local_result') || '';
+    }
+    if (!encoded) return;
+
+    // URL 정리 (새로고침 시 중복 로드 방지)
+    try {
+      const cleanUrl = `${window.location.pathname}${window.location.search.replace(/([?&])local_result=[^&]*&?/, '$1').replace(/[?&]$/, '')}`;
+      window.history.replaceState(null, '', cleanUrl || './');
+    } catch (_) {}
+
+    switchTab('camera');
+    state.localPanelManual = true;
+    updateLocalAiUI();
+
+    if (encoded === 'clipboard') {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        try {
+          const clip = await navigator.clipboard.readText();
+          if (clip && clip.trim()) {
+            importLocalTranslation(clip);
+            return;
+          }
+        } catch (_) {}
+      }
+      showToast('📥 아래 [2) 결과 자동 붙여넣기] 버튼을 눌러 주세요!');
+      return;
+    }
+
+    let decoded = encoded;
+    try {
+      decoded = decodeURIComponent(encoded.replace(/\+/g, ' '));
+    } catch (_) {}
+    if (decoded.trim()) {
+      importLocalTranslation(decoded);
+    }
+  }
+
   function parseJsonSafe(rawText) {
     const cleaned = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
     return JSON.parse(cleaned);
@@ -1044,7 +1324,8 @@
     const listEl = $('#cameraResultList');
     const items = Array.isArray(result.items) ? result.items : [];
 
-    $('#cameraResultTitle').textContent = result.mode === 'menu' ? '🍜 메뉴판 번역' : '🪧 간판·안내문 번역';
+    const titleBase = result.mode === 'menu' ? '🍜 메뉴판 번역' : '🪧 간판·안내문 번역';
+    $('#cameraResultTitle').textContent = result.source === 'local' ? `${titleBase} (📱 Locally AI)` : titleBase;
     $('#cameraResultCount').textContent = `${items.length}개`;
 
     if (result.summary) {
@@ -1123,8 +1404,11 @@
     const errBox = $('#cameraErrorBox');
     errBox.classList.add('hidden');
     if (!navigator.onLine) {
-      errBox.textContent = '📡 현재 오프라인 상태입니다. 오프라인에서는 📚 단어장의 메뉴판 사전을 이용해 보세요!';
+      state.localPanelManual = true;
+      updateLocalAiUI();
+      errBox.textContent = '📡 현재 오프라인 상태입니다. 위 [📱 오프라인 로컬 AI (Locally AI · Gemma 4)]에서 단축어 실행 또는 복사·붙여넣기로 번역해 보세요!';
       errBox.classList.remove('hidden');
+      $('#localAiPanel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     if (!state.geminiKey) {
@@ -1242,7 +1526,7 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
 
     if (tab === 'favorites') renderFavorites();
-    if (tab === 'camera') { updateApiKeyUI(); renderCameraHistory(); }
+    if (tab === 'camera') { updateApiKeyUI(); updateLocalAiUI(); renderCameraHistory(); }
     if (tab === 'jlpt' && window.TABI_JLPT_UI) window.TABI_JLPT_UI.onTabEnter();
     if (tab === 'study' && (state.quizPool.length === 0 || $('#quizCatSelect').value === 'fav')) {
       buildQuizPool(true);
@@ -1425,6 +1709,56 @@
     });
 
     // 4. AI 사진 번역 이벤트
+    $('#toggleLocalAiBtn').addEventListener('click', () => {
+      const panel = $('#localAiPanel');
+      const willOpen = panel.classList.contains('hidden');
+      state.localPanelManual = willOpen;
+      updateLocalAiUI();
+    });
+    $('#saveShortcutNameBtn').addEventListener('click', () => {
+      const val = ($('#localShortcutNameInput').value || '').trim() || '타비노트번역';
+      state.shortcutName = val;
+      safeSetStorage(STORAGE_KEYS.LOCAL_SHORTCUT, val);
+      updateLocalAiUI();
+      showToast(`✅ 단축어 이름을 "${val}"으로 저장했어요`);
+    });
+    $('#runLocalShortcutBtn').addEventListener('click', launchLocalShortcut);
+    $('#copyLocalPromptBtn').addEventListener('click', async () => {
+      const prompt = buildLocalVisionPrompt(state.camMode);
+      const ok = await copyTextSafe(prompt);
+      showToast(ok ? '📋 프롬프트 복사 완료! Locally AI에서 사진과 함께 붙여넣으세요' : '복사에 실패했어요');
+    });
+    $('#pasteLocalResultBtn').addEventListener('click', async () => {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text && text.trim()) {
+            $('#localResultTextarea').value = text;
+            importLocalTranslation(text);
+            return;
+          }
+          showToast('클립보드가 비어 있어요. Locally AI 결과를 먼저 복사해 주세요');
+          return;
+        } catch (_) {}
+      }
+      $('#localResultTextarea').focus();
+      showToast('아래 입력칸을 길게 눌러 직접 붙여넣은 뒤 [✨ 번역 카드로 변환]을 눌러 주세요');
+    });
+    $('#parseLocalTextBtn').addEventListener('click', () => {
+      const text = ($('#localResultTextarea').value || '').trim();
+      if (!text) return showToast('먼저 Locally AI 번역 결과를 붙여넣어 주세요');
+      importLocalTranslation(text);
+    });
+    $('#clearLocalTextBtn').addEventListener('click', () => {
+      $('#localResultTextarea').value = '';
+      $('#cameraErrorBox').classList.add('hidden');
+    });
+    $('#copyCallbackUrlBtn').addEventListener('click', async () => {
+      const ok = await copyTextSafe(getLocalCallbackPrefix());
+      showToast(ok ? '📋 단축어용 타비노트 주소를 복사했어요' : '복사에 실패했어요');
+    });
+    window.addEventListener('hashchange', handleLocalResultFromUrl);
+
     $('#toggleApiKeyBtn').addEventListener('click', () => $('#apiKeyPanel').classList.toggle('hidden'));
     $('#toggleKeyVisBtn').addEventListener('click', () => { const inp = $('#geminiKeyInput'); inp.type = inp.type === 'password' ? 'text' : 'password'; });
     $('#saveApiKeyBtn').addEventListener('click', () => {
@@ -1598,6 +1932,7 @@
   updateOnlineStatus();
   updateFavBadge();
   updateApiKeyUI();
+  updateLocalAiUI();
   renderCameraHistory();
   renderCategoryGrid();
   renderPhrases();
@@ -1611,4 +1946,5 @@
   updateCalcFromJpy();
   initEvents();
   initPWA();
+  handleLocalResultFromUrl();
 })();
